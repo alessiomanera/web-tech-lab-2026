@@ -10,7 +10,7 @@ import os
 import random
 import string
 import json
-import sqlite3
+import re
 import logging
 from datetime import datetime, timedelta, timezone
 from flask import Blueprint, render_template, request, jsonify, session, redirect, url_for, abort
@@ -50,11 +50,12 @@ def _parse_json_column(value, default=None):
 
 
 def _safe_int(value):
-    """Returns int(value), or None if value is missing, empty, or non-numeric."""
+    """Converts a value to an SQLite integer, or returns None."""
     try:
-        return int(value)
-    except (TypeError, ValueError):
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
         return None
+    return number if -(2**63) <= number < 2**63 else None
 
 
 def _current_user(db):
@@ -88,6 +89,12 @@ def _lookup_experience_by_museum(db, raw_museum_id):
     return _exp_row_to_dict(row) if row else None
 
 
+def _slot_has_started(visit_date: str, time_slot: str, now: datetime) -> bool:
+    start_time = time_slot.split(' - ', 1)[0]
+    start = datetime.strptime(f'{visit_date} {start_time}', '%Y-%m-%d %H:%M')
+    return start <= now
+
+
 def create_booking(db, user_id, exp_id, visit_date_str, time_slot, guests_count=1, selected_addons=None):
     """
     Validates booking parameters and inserts a new Ticket record in SQLite.
@@ -115,7 +122,8 @@ def create_booking(db, user_id, exp_id, visit_date_str, time_slot, guests_count=
 
     try:
         visit_date = datetime.strptime(visit_date_str, '%Y-%m-%d').date()
-        today = datetime.now().date()
+        now = datetime.now()
+        today = now.date()
         if visit_date < today:
             return None, 'Visit date cannot be in the past.'
         if visit_date > today + timedelta(days=MAX_BOOKING_DAYS_AHEAD):
@@ -128,17 +136,13 @@ def create_booking(db, user_id, exp_id, visit_date_str, time_slot, guests_count=
 
     if time_slot not in VALID_TIME_SLOTS:
         return None, 'Invalid time slot selected.'
+    if _slot_has_started(visit_date_str, time_slot, now):
+        return None, 'This time slot has already started. Please choose a later slot.'
 
     # Handle selected_addons if passed as JSON string or list
     if isinstance(selected_addons, str):
-        try:
-            requested_addons = json.loads(selected_addons)
-        except (json.JSONDecodeError, TypeError):
-            requested_addons = []
-    elif isinstance(selected_addons, list):
-        requested_addons = selected_addons
-    else:
-        requested_addons = []
+        selected_addons = _parse_json_column(selected_addons)
+    requested_addons = selected_addons if isinstance(selected_addons, list) else []
 
     # Never price a booking from the client's numbers. The request only gets to
     # say WHICH add-ons it wants; the name and price are re-read from this
@@ -152,7 +156,10 @@ def create_booking(db, user_id, exp_id, visit_date_str, time_slot, guests_count=
     for requested in requested_addons:
         if not isinstance(requested, dict):
             continue
-        addon = catalog_addons.get(requested.get('id'))
+        addon_id = requested.get('id')
+        if isinstance(addon_id, (list, dict)):
+            continue
+        addon = catalog_addons.get(addon_id)
         if addon is not None and addon not in addons_list:
             addons_list.append(addon)
 
@@ -167,21 +174,20 @@ def create_booking(db, user_id, exp_id, visit_date_str, time_slot, guests_count=
     booking_code = None
     for _ in range(5):
         candidate = generate_booking_code()
-        try:
-            db.execute(
-                """INSERT INTO tickets
-                   (booking_code, user_id, experience_id, visit_date, time_slot,
-                    guests_count, selected_addons_json, total_price, status)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (candidate, user_id, exp['id'], visit_date_str,
-                 time_slot, guests_count, addons_json_str,
-                 total_price, 'Confirmed')
-            )
+        inserted = db.execute(
+            """INSERT INTO tickets
+               (booking_code, user_id, experience_id, visit_date, time_slot,
+                guests_count, selected_addons_json, total_price, status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(booking_code) DO NOTHING""",
+            (candidate, user_id, exp['id'], visit_date_str,
+             time_slot, guests_count, addons_json_str,
+             total_price, 'Confirmed')
+        )
+        if inserted.rowcount:
             db.commit()
             booking_code = candidate
             break
-        except sqlite3.IntegrityError:
-            continue
 
     if booking_code is None:
         return None, 'Could not generate a unique booking code. Please try again.'
@@ -232,20 +238,23 @@ def experiences():
 
     db = get_db()
 
-    query = "SELECT * FROM experiences WHERE 1=1"
+    query = """SELECT e.* FROM experiences e
+               LEFT JOIN museums m ON e.museum_id = m.id
+               WHERE 1=1"""
     params = []
 
     if city_filter and city_filter.lower() != 'all':
-        query += " AND city LIKE ?"
+        query += " AND e.city LIKE ?"
         params.append(f"%{city_filter}%")
 
     if theme_filter and theme_filter.lower() != 'all':
-        query += " AND theme LIKE ?"
+        query += " AND e.theme LIKE ?"
         params.append(f"%{theme_filter}%")
 
     if search_query:
-        query += " AND (title LIKE ? OR city LIKE ? OR description LIKE ?)"
-        params.extend([f"%{search_query}%"] * 3)
+        query += """ AND (e.title LIKE ? OR e.city LIKE ? OR e.description LIKE ?
+                          OR e.theme LIKE ? OR e.highlights LIKE ? OR m.name LIKE ?)"""
+        params.extend([f"%{search_query}%"] * 6)
 
     rows = db.execute(query, params).fetchall()
     all_experiences = [_exp_row_to_dict(row) for row in rows]
@@ -259,6 +268,7 @@ def experiences():
         experiences=all_experiences,
         cities=cities,
         selected_city=city_filter or 'All',
+        selected_theme=theme_filter,
         search_query=search_query or ''
     )
 
@@ -268,15 +278,10 @@ def experience_detail(exp_id):
     """
     Renders a detailed page for a single cultural experience.
     """
-    db = get_db()
-    row = db.execute(
-        "SELECT * FROM experiences WHERE id = ?", (exp_id,)
-    ).fetchone()
-
-    if row is None:
+    exp = _lookup_experience_by_id(get_db(), exp_id)
+    if exp is None:
         abort(404)
 
-    exp = _exp_row_to_dict(row)
     return render_template('experience_detail.html', exp=exp)
 
 
@@ -305,11 +310,12 @@ def booking():
     rows = db.execute("SELECT * FROM experiences").fetchall()
     all_experiences = [_exp_row_to_dict(row) for row in rows]
 
-    user = _current_user(db)
-
     selected_exp = None
-    ticket = None
     error = None
+    visit_date_str = ''
+    time_slot = VALID_TIME_SLOTS[0]
+    guests_count = 1
+    selected_addon_ids = []
 
     if request.method == 'POST':
         exp_id = request.form.get('experience_id')
@@ -330,6 +336,20 @@ def booking():
             guests_count=guests_count,
             selected_addons=selected_addons_json
         )
+        if ticket is not None:
+            return redirect(url_for('main.booking_pass', booking_code=ticket['booking_code']))
+
+        if time_slot not in VALID_TIME_SLOTS:
+            time_slot = VALID_TIME_SLOTS[0]
+        guests_count = _safe_int(guests_count)
+        requested_addons = _parse_json_column(selected_addons_json)
+        if selected_exp and isinstance(requested_addons, list):
+            selected_addon_ids = [
+                addon['id'] for addon in selected_exp['available_addons']
+                if isinstance(addon, dict) and 'id' in addon
+                and any(isinstance(item, dict) and item.get('id') == addon['id']
+                        for item in requested_addons)
+            ]
     else:
         preselected_id = request.args.get('exp_id')
         preselected_museum_id = request.args.get('museum_id')
@@ -342,10 +362,30 @@ def booking():
         'booking.html',
         experiences=all_experiences,
         selected_exp=selected_exp,
-        user=user,
-        ticket=ticket,
         error=error,
+        visit_date=visit_date_str or '',
+        selected_slot=time_slot,
+        guests_count=guests_count,
+        selected_addon_ids=selected_addon_ids,
         time_slots=VALID_TIME_SLOTS
+    ), 400 if error else 200
+
+
+@main_bp.route('/booking/<booking_code>')
+@login_required
+def booking_pass(booking_code):
+    """Shows an existing digital pass to its owner."""
+    ticket = get_db().execute(
+        """SELECT t.*, e.title AS experience_title, e.city AS experience_city
+           FROM tickets t
+           JOIN experiences e ON t.experience_id = e.id
+           WHERE t.booking_code = ? AND t.user_id = ?""",
+        (booking_code, session['user_id'])
+    ).fetchone()
+    if ticket is None:
+        abort(404)
+    return render_template(
+        'booking.html', ticket=ticket, experiences=[], time_slots=VALID_TIME_SLOTS
     )
 
 
@@ -417,9 +457,11 @@ def profile():
     ).fetchall()
 
     bookings_list = []
+    now = datetime.now()
     for row in bookings:
         d = dict(row)
         d['selected_addons'] = _parse_json_column(d.get('selected_addons_json'))
+        d['visit_started'] = _slot_has_started(d['visit_date'], d['time_slot'], now)
         bookings_list.append(d)
 
     taste_items = _parse_taste_profile(user['preferences'] if user else '')
@@ -458,6 +500,11 @@ def preview_500():
 # 2. REST API Endpoints
 # -----------------------------------------------------------------------------
 
+def _json_object() -> dict[str, object] | None:
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else None
+
+
 @main_bp.route('/api/book', methods=['POST'])
 @login_required
 def api_book():
@@ -466,8 +513,12 @@ def api_book():
     Receives experience_id, visit_date, time_slot, guests_count, and selected_addons.
     Calculates total price, inserts a Ticket row in SQLite, and returns confirmation.
     """
-    data = request.get_json() or {}
+    data = _json_object()
+    if data is None:
+        return jsonify({'error': 'Expected a JSON object.'}), 400
     exp_id = data.get('experience_id')
+    if type(exp_id) is not int and not (isinstance(exp_id, str) and exp_id.isdecimal()):
+        return jsonify({'error': 'Experience ID must be an integer or digit string.'}), 400
     visit_date_str = data.get('visit_date')
     time_slot = data.get('time_slot')
     guests_count = data.get('guests_count', 1)
@@ -506,20 +557,20 @@ def api_feedback():
     """
     Submits rating and review feedback for a booking.
     """
-    data = request.get_json() or {}
+    data = _json_object()
+    if data is None:
+        return jsonify({'error': 'Expected a JSON object.'}), 400
     booking_id = data.get('booking_id')
     rating = data.get('rating')
     comment = data.get('comment', '')
 
-    if not booking_id or rating is None:
-        return jsonify({'error': 'Missing booking ID or rating.'}), 400
-
-    try:
-        rating_value = int(rating)
-    except (TypeError, ValueError):
+    if type(booking_id) is not int or not 1 <= booking_id < 2**63:
+        return jsonify({'error': 'Booking ID must be a positive integer in range.'}), 400
+    if not isinstance(comment, str):
+        return jsonify({'error': 'Comment must be text.'}), 400
+    if type(rating) is not int:
         return jsonify({'error': 'Rating must be a whole number between 1 and 5.'}), 400
-
-    if rating_value < 1 or rating_value > 5:
+    if not 1 <= rating <= 5:
         return jsonify({'error': 'Rating must be between 1 and 5 stars.'}), 400
 
     db = get_db()
@@ -530,17 +581,42 @@ def api_feedback():
 
     if not ticket:
         return jsonify({'error': 'Booking not found.'}), 404
+    if not _slot_has_started(ticket['visit_date'], ticket['time_slot'], datetime.now()):
+        return jsonify({'error': 'Reviews open after the visit starts.'}), 400
 
     db.execute(
         """UPDATE tickets
            SET feedback_rating = ?, feedback_text = ?, feedback_date = ?
            WHERE id = ? AND user_id = ?""",
-        (rating_value, comment, datetime.now(timezone.utc).isoformat(),
+        (rating, comment, datetime.now(timezone.utc).isoformat(),
          booking_id, session['user_id'])
     )
     db.commit()
 
     return jsonify({'success': True, 'message': 'Thank you for your feedback!'})
+
+
+def _recommendation_tag(exp: dict) -> str:
+    return (
+        f"[RECOMMEND: id={exp['id']}, title=\"{exp['title']}\", "
+        f"city=\"{exp['city']}\", price={exp['base_price']:.2f}]"
+    )
+
+
+def _verify_recommendations(text: str, experiences: list[dict]) -> str:
+    catalog = {str(exp['id']): exp for exp in experiences}
+
+    def verify_tag(match: re.Match[str]) -> str:
+        fields = re.findall(r'(?:[^,"]|"(?:\\.|[^"\\])*")+', match[1] or '')
+        for field in fields:
+            key, _, value = field.partition('=')
+            if key.strip() == 'id':
+                exp = catalog.get(value.strip().lstrip('0'))
+                return _recommendation_tag(exp) if exp is not None else ''
+        return ''
+
+    return re.sub(r'\[RECOMMEND:((?:"(?:\\.|[^"\\])*"|[^\]"])*)\]|\[RECOMMEND:[^\]]*\]',
+                  verify_tag, text)
 
 
 # NOTE: Grounding Scope Limitation
@@ -553,8 +629,8 @@ def _call_gemini_concierge(user_message, current_profile, all_experiences, api_k
     Calls Google Gemini API with Grounded RAG context from the SQLite experiences catalog.
     Extracts response text and updated Markdown taste profile.
     """
-    import google.generativeai as genai
-    genai.configure(api_key=api_key)
+    from google import genai
+    from google.genai import types
 
     # Format the 12 catalog experiences for grounding
     catalog_summary = []
@@ -565,6 +641,7 @@ def _call_gemini_concierge(user_message, current_profile, all_experiences, api_k
             f"Base Price: €{exp['base_price']:.2f} | Highlights: {exp.get('highlights', '')}"
         )
     catalog_text = "\n".join(catalog_summary)
+    example = f'   For example: {_recommendation_tag(all_experiences[0])}\n' if all_experiences else ''
 
     system_instruction = f"""You are the official AI Cultural Concierge for Italy Experience, an elite cultural booking platform in Italy.
 You help visitors discover the right museum and cultural experiences in Italy based on their interests, party size, pacing, and tastes.
@@ -577,10 +654,10 @@ USER'S CURRENT TASTE PROFILE:
 
 CRITICAL INSTRUCTIONS:
 1. Speak in a warm, knowledgeable, culturally refined Italian concierge voice (fluent in English, using tasteful Italian greetings like Benvenuto, Ciao, Perfetto).
+   Always write in the language of the visitor's message; if unsure, use English. Only the greeting may be Italian.
 2. When you recommend any specific package from the catalog, you MUST include this exact booking trigger tag in your response:
    [RECOMMEND: id=<ID>, title="<TITLE>", city="<CITY>", price=<PRICE>]
-   For example: [RECOMMEND: id=1, title="Uffizi VIP Masterpieces Tour", city="Florence", price=65.00]
-3. Keep recommendations concise, vivid, and helpful (2-3 short paragraphs max).
+{example}3. Keep recommendations concise, vivid, and helpful (2-3 short paragraphs max).
    Use plain prose. For emphasis use **bold** or *italic* only; no headings,
    bullet lists, tables, or code blocks; the chat renders only those two.
 4. At the very end of your response, if the user revealed new tastes, preferences, group details, or favorite cities, provide an updated Markdown Taste Profile starting exactly with the delimiter:
@@ -601,27 +678,28 @@ CRITICAL INSTRUCTIONS:
     candidate_models = [model_name, "gemini-flash-lite-latest", "gemini-3.6-flash"]
     candidate_models = list(dict.fromkeys(candidate_models))
 
+    config = types.GenerateContentConfig(system_instruction=system_instruction)
     last_error = None
-    for m in candidate_models:
-        try:
-            model = genai.GenerativeModel(
-                model_name=m,
-                system_instruction=system_instruction
-            )
-            response = model.generate_content(user_message)
-            if response and response.text:
-                full_text = response.text
-                updated_profile = None
-                if "---TASTE_PROFILE---" in full_text:
-                    parts = full_text.split("---TASTE_PROFILE---")
-                    response_text = parts[0].strip()
-                    updated_profile = parts[1].strip()
-                else:
-                    response_text = full_text.strip()
-                return response_text, updated_profile
-        except Exception as e:
-            last_error = e
-            continue
+    # The "-latest" aliases exist on v1beta only; the SDK's default v1 returns 404.
+    http_options = types.HttpOptions(timeout=30_000, api_version='v1beta')
+    with genai.Client(api_key=api_key, http_options=http_options) as client:
+        for model in candidate_models:
+            try:
+                response = client.models.generate_content(
+                    model=model, contents=user_message, config=config
+                )
+                if response and response.text:
+                    full_text = response.text
+                    updated_profile = None
+                    if "---TASTE_PROFILE---" in full_text:
+                        parts = full_text.split("---TASTE_PROFILE---")
+                        response_text = parts[0].strip()
+                        updated_profile = parts[1].strip()
+                    else:
+                        response_text = full_text.strip()
+                    return response_text, updated_profile
+            except Exception as e:
+                last_error = e
 
     raise last_error or Exception("Unable to generate response from Gemini API.")
 
@@ -634,14 +712,21 @@ def api_chat():
     Performs grounded RAG querying the SQLite catalog of 12 experiences
     plus the user's current Markdown taste profile using Google Gemini.
     """
-    data = request.get_json() or {}
-    user_message = data.get('message', '').strip()
-
+    data = _json_object()
+    if data is None:
+        return jsonify({'error': 'Expected a JSON object.'}), 400
+    user_message = data.get('message', '')
+    if not isinstance(user_message, str):
+        return jsonify({'error': 'Message must be text.'}), 400
+    if len(user_message) > 1000:
+        return jsonify({'error': 'Message must be 1000 characters or fewer.'}), 400
+    user_message = user_message.strip()
     if not user_message:
         return jsonify({'error': 'Please enter a message.'}), 400
 
     db = get_db()
     user = _current_user(db)
+    current_profile = user['preferences'] if user else None
 
     all_exp_rows = db.execute("SELECT * FROM experiences").fetchall()
     all_experiences = [_exp_row_to_dict(row) for row in all_exp_rows]
@@ -653,19 +738,20 @@ def api_chat():
         try:
             response_text, updated_profile = _call_gemini_concierge(
                 user_message=user_message,
-                current_profile=user['preferences'] if user else None,
+                current_profile=current_profile,
                 all_experiences=all_experiences,
                 api_key=api_key
             )
             if updated_profile:
                 db.execute(
-                    "UPDATE users SET preferences = ? WHERE id = ?",
-                    (updated_profile, session['user_id'])
+                    "UPDATE users SET preferences = ? WHERE id = ? AND preferences IS ?",
+                    (updated_profile, session['user_id'], current_profile)
                 )
                 db.commit()
+            stored_user = _current_user(db)
             return jsonify({
-                'response': response_text,
-                'updated_profile': updated_profile or (user['preferences'] if user else None),
+                'response': _verify_recommendations(response_text, all_experiences),
+                'updated_profile': stored_user['preferences'] if stored_user else None,
                 'offline': False
             })
         except Exception as err:
@@ -689,9 +775,8 @@ def api_chat():
             f"Benvenuto! Based on your interest, I highly recommend exploring "
             f"**{matched_exp['title']}** in {matched_exp['city']}.\n\n"
             f"It offers a {matched_exp['duration_minutes']}-minute curated journey "
-            f"covering {matched_exp['highlights']}.\n\n"
-            f"[RECOMMEND: id={matched_exp['id']}, title=\"{matched_exp['title']}\", "
-            f"city=\"{matched_exp['city']}\", price={matched_exp['base_price']:.2f}]\n\n"
+            f"covering {matched_exp['highlights'].rstrip('.')}.\n\n"
+            f"{_recommendation_tag(matched_exp)}\n\n"
             f"Would you like me to customize this with an expert docent or audio guide?"
         )
     else:
@@ -703,9 +788,10 @@ def api_chat():
 
     # offline=True: this reply came from the deterministic keyword matcher,
     # not Gemini RAG (no key configured, or the API call failed).
+    stored_user = _current_user(db)
     return jsonify({
         'response': ai_response_text,
-        'updated_profile': user['preferences'] if user else None,
+        'updated_profile': stored_user['preferences'] if stored_user else None,
         'offline': True
     })
 

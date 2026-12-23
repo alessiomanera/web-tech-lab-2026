@@ -16,7 +16,7 @@
     <div class="chat-stream-box">
         <!-- Offline-demo-mode notice (revealed by concierge.js when the API has no key / fails) -->
         <p id="concierge-offline-notice" class="badge badge-yellow concierge-offline-notice" role="status">
-            Offline demo mode &mdash; set <code>GEMINI_API_KEY</code> to enable the full AI concierge (RAG grounding &amp; taste memory).
+            Offline demo mode: set <code>GEMINI_API_KEY</code> to enable the full AI concierge (RAG grounding &amp; taste memory).
         </p>
 
         <!-- Message History Stream -->
@@ -47,7 +47,8 @@
 
         <!-- Input Bar -->
         <form id="chat-form" class="chat-input-bar">
-            <input type="text" id="chat-input" class="form-input chat-input-field" placeholder="Ask anything about our 12 Italian experiences..." required autocomplete="off">
+            <label for="chat-input" class="sr-only">Message the concierge</label>
+            <input type="text" id="chat-input" class="form-input chat-input-field" placeholder="Ask anything about our 12 Italian experiences..." required maxlength="1000" autocomplete="off">
             <button type="submit" id="send-btn" class="cta-button">Send</button>
         </form>
     </div>

@@ -7,11 +7,14 @@ and registers blueprints.
 """
 import os
 import logging
+import secrets
 from flask import Flask
 from dotenv import load_dotenv
 import database
 from routes import main_bp
 from auth import auth_bp, csrf_token, csrf_protect
+
+_PROCESS_SECRET_KEY = secrets.token_hex(32)
 
 
 def create_app(test_config=None):
@@ -28,9 +31,10 @@ def create_app(test_config=None):
 
     # Configure default settings
     app.config['DATABASE'] = os.path.join(app.instance_path, 'app.db')
-    app.config['SECRET_KEY'] = os.environ.get(
-        'FLASK_SECRET_KEY', 'dev-secret-key-change-in-production'
-    )
+    secret_key = os.environ.get('FLASK_SECRET_KEY')
+    if not secret_key or secret_key == 'your_super_secret_key_here':
+        secret_key = _PROCESS_SECRET_KEY
+    app.config['SECRET_KEY'] = secret_key
 
     # Session cookie hardening. HttpOnly keeps the cookie away from JavaScript;
     # SameSite=Lax stops the browser attaching it to cross-site POSTs at all.

@@ -4,9 +4,41 @@ test_auth.py
 Tests for user registration, authentication, password hashing, session state,
 and @login_required route protection.
 """
+import os
+from urllib.parse import parse_qs, urlsplit
+from unittest.mock import patch
 from werkzeug.security import check_password_hash
 import database
+from app import create_app
 from tests.test_base import BaseTestCase
+
+
+class SecretKeyTestCase(BaseTestCase):
+    def setUp(self):
+        dotenv = patch('app.load_dotenv')
+        dotenv.start()
+        self.addCleanup(dotenv.stop)
+        super().setUp()
+
+    def test_missing_empty_and_placeholder_secret_keys_use_random_fallback(self):
+        keys = []
+        for value in (None, '', 'your_super_secret_key_here'):
+            with self.subTest(value=value), patch.dict(os.environ):
+                if value is None:
+                    os.environ.pop('FLASK_SECRET_KEY', None)
+                else:
+                    os.environ['FLASK_SECRET_KEY'] = value
+                key = create_app({'DATABASE': self.db_path}).secret_key
+                self.assertRegex(key, r'^[0-9a-f]{64}$')
+                keys.append(key)
+        self.assertEqual(len(set(keys)), 1)
+
+    def test_explicit_secret_key_and_test_override(self):
+        with patch.dict(os.environ, {'FLASK_SECRET_KEY': 'configured key'}):
+            self.assertEqual(create_app({'DATABASE': self.db_path}).secret_key, 'configured key')
+            self.assertEqual(create_app({
+                'DATABASE': self.db_path, 'SECRET_KEY': 'test override'
+            }).secret_key, 'test override')
 
 
 class AuthTestCase(BaseTestCase):
@@ -19,7 +51,7 @@ class AuthTestCase(BaseTestCase):
         self.assertIn(b'Create Account', response.data)
 
     def test_register_successful(self):
-        """POST /register with valid parameters creates a user and establishes session."""
+        """POST /register creates a user with a verifiable hash and establishes a signed-cookie session."""
         response = self.register('Marco Polo', 'marco@venice.it', 'Secret123!')
         self.assertEqual(response.status_code, 200)
 
@@ -123,6 +155,30 @@ class AuthTestCase(BaseTestCase):
         self.assertEqual(response.status_code, 302)
         self.assertNotIn('evil.example.com', response.headers['Location'])
 
+    def test_login_redirect_keeps_get_query_and_uses_safe_page_for_post(self):
+        for response, target in (
+            (self.client.get('/booking?exp_id=8'), '/booking?exp_id=8'),
+            (self.client.get('/booking'), '/booking'),
+            (self.client.post('/booking?exp_id=8'), '/booking'),
+        ):
+            self.assertEqual(parse_qs(urlsplit(response.location).query).get('next'), [target])
+
+    def test_failed_login_keeps_validated_next_target(self):
+        target = '/booking?exp_id=8'
+        for data in ({}, {'email': 'explorer@test.com', 'password': 'wrong'}):
+            with self.subTest(data=data):
+                response = self.client.post('/login', data={**data, 'next': target})
+                self.assertEqual(parse_qs(urlsplit(response.location).query).get('next'), [target])
+                self.assertIn(b'name="next" value="/booking?exp_id=8"', self.client.get(response.location).data)
+
+    def test_login_rejects_next_targets_with_backslashes_or_controls(self):
+        for target in ('/booking\\details', '/booking\t', '/booking\x7f'):
+            with self.subTest(target=target):
+                response = self.client.post('/login', data={
+                    'email': 'explorer@test.com', 'password': 'Password123!', 'next': target
+                })
+                self.assertEqual(response.location, '/')
+
     # ------------------------------------------------------------------
     # CSRF protection
     #
@@ -188,3 +244,52 @@ class AuthTestCase(BaseTestCase):
         """Read-only requests are never blocked."""
         for path in ('/', '/experiences', '/museums', '/login', '/register'):
             self.assertEqual(self.client.get(path).status_code, 200, path)
+
+    def test_register_stores_email_in_lowercase(self):
+        self.register(email='Alessio@Example.com')
+        with self.app.app_context():
+            row = database.get_db().execute('SELECT email FROM users WHERE id = 2').fetchone()
+        self.assertEqual(row['email'], 'alessio@example.com')
+
+    def test_login_accepts_lowercase_email_for_legacy_account(self):
+        with self.app.app_context():
+            db = database.get_db()
+            db.execute("UPDATE users SET email = 'Explorer@Test.com' WHERE id = 1")
+            db.commit()
+        self.login()
+        with self.client.session_transaction() as sess:
+            self.assertEqual(sess.get('user_id'), 1)
+
+    def test_registration_rejects_case_variant_of_legacy_email(self):
+        with self.app.app_context():
+            db = database.get_db()
+            db.execute("UPDATE users SET email = 'Explorer@Test.com' WHERE id = 1")
+            db.commit()
+        response = self.register(email='explorer@test.com')
+        self.assertIn(b'Email address already exists', response.data)
+
+    def test_stale_session_is_cleared_on_protected_pages(self):
+        self.login()
+        with self.app.app_context():
+            db = database.get_db()
+            db.execute('DELETE FROM users WHERE id = 1')
+            db.commit()
+        response = self.client.get('/profile')
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/login?next=/profile', response.location)
+        with self.client.session_transaction() as sess:
+            self.assertNotIn('user_id', sess)
+
+    def test_protected_api_returns_json_unauthorized_for_stale_or_missing_session(self):
+        for user_id in (999, None):
+            with self.subTest(user_id=user_id):
+                with self.client.session_transaction() as sess:
+                    if user_id is None:
+                        sess.pop('user_id', None)
+                    else:
+                        sess['user_id'] = user_id
+                response = self.client.post('/api/profile/reset-memory')
+                self.assertEqual(response.status_code, 401)
+                self.assertIn('log in', response.get_json()['error'].lower())
+                with self.client.session_transaction() as sess:
+                    self.assertNotIn('user_id', sess)

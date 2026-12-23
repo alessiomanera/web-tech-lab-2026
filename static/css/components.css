@@ -475,6 +475,9 @@
 .wizard-panel.active {
     display: block;
 }
+.wizard-panel:focus {
+    outline: none;
+}
 
 /* Addon Selection Card */
 .addon-choice-card {
@@ -560,11 +563,24 @@
     outline-offset: 4px;
 }
 
-.time-slot-pill:hover, .time-slot-pill.active {
+.time-slot-pill:hover:not(:disabled), .time-slot-pill.active {
     background: var(--accent-yellow);
     color: #000000 !important;
     transform: translate(2px, 2px);
     box-shadow: 2px 2px 0px 0px var(--border-color);
+}
+
+.time-slot-pill:disabled {
+    background: var(--surface-subtle);
+    color: var(--text-secondary);
+    border-style: dashed;
+    box-shadow: none;
+    cursor: not-allowed;
+}
+
+.booking-code:focus-visible {
+    outline: 2px dashed var(--text-primary);
+    outline-offset: 4px;
 }
 
 /* ---------------------------------------------------------
@@ -1221,6 +1237,10 @@
     padding-top: 0.75rem;
 }
 
+.font-bold {
+    font-weight: 700;
+}
+
 .font-bold-lg {
     font-size: 1.15rem;
     font-weight: 900;
@@ -1585,4 +1605,3 @@
     line-height: 1.6;
     font-size: 1.1rem;
 }
-

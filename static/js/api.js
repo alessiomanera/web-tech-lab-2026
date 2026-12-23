@@ -23,7 +23,7 @@ const ApiService = {
         const res = await fetch('/api/feedback', {
             method: 'POST',
             headers: jsonHeaders(),
-            body: JSON.stringify({ booking_id: bookingId, rating, comment })
+            body: JSON.stringify({ booking_id: Number(bookingId), rating: Number(rating), comment })
         });
         return res;
     },

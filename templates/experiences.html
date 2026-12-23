@@ -15,12 +15,16 @@
 <div class="search-filter-card">
     <!-- Search Form -->
     <form method="GET" action="{{ url_for('main.experiences') }}" class="search-form-row">
-        <input type="text" name="q" value="{{ search_query }}" placeholder="Search by museum, artist, or theme (e.g. Botticelli, Colosseum, Baroque)..." class="form-input search-input">
+        <label for="catalog-search" class="sr-only">Search experiences</label>
+        <input type="text" id="catalog-search" name="q" value="{{ search_query }}" placeholder="Search by museum, artist, or theme (e.g. Botticelli, Colosseum, Baroque)..." class="form-input search-input">
         {% if selected_city and selected_city != 'All' %}
         <input type="hidden" name="city" value="{{ selected_city }}">
         {% endif %}
+        {% if selected_theme is not none %}
+        <input type="hidden" name="theme" value="{{ selected_theme }}">
+        {% endif %}
         <button type="submit" class="cta-button cta-button-search">Search</button>
-        {% if search_query or (selected_city and selected_city != 'All') %}
+        {% if search_query or selected_theme is not none or (selected_city and selected_city != 'All') %}
         <a href="{{ url_for('main.experiences') }}" class="cta-button cta-button-outline cta-button-reset">Reset</a>
         {% endif %}
     </form>
@@ -32,7 +36,7 @@
         </span>
         <div class="filter-pills-bar mb-0">
             {% for city in cities %}
-            <a href="{{ url_for('main.experiences', city=city if city != 'All' else None, q=search_query if search_query else None) }}" 
+            <a href="{{ url_for('main.experiences', city=city if city != 'All' else None, q=search_query if search_query else None, theme=selected_theme) }}"
                class="filter-pill no-decor {% if selected_city == city %}active{% endif %}">
                 {{ city }}
             </a>

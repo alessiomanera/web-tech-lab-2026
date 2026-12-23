@@ -23,7 +23,7 @@
             <article class="card mb-2 bg-white" aria-labelledby="booking-code-{{ b.id }}">
                 <div class="card-content">
                     <div class="card-header">
-                        <span class="badge badge-yellow" id="booking-code-{{ b.id }}">{{ b.booking_code }}</span>
+                        <a href="{{ url_for('main.booking_pass', booking_code=b.booking_code) }}" class="badge badge-yellow no-decor booking-code" id="booking-code-{{ b.id }}">{{ b.booking_code }}</a>
                         <span class="badge {% if b.status == 'Confirmed' %}badge-blue{% else %}badge-white{% endif %}">
                             {{ b.status }}
                         </span>
@@ -70,7 +70,9 @@
 
                     <!-- Feedback / Rating Section -->
                     <div class="feedback-section">
-                        {% if b.feedback_rating %}
+                        {% if not b.visit_started %}
+                        <p>Reviews open after the visit starts.</p>
+                        {% elif b.feedback_rating %}
                         <div class="review-box">
                             <span class="review-label">Your Review:</span>
                             <span class="review-stars">
@@ -85,8 +87,8 @@
                             </summary>
                             <form class="feedback-form mt-1 flex-column-gap" data-booking-id="{{ b.id }}">
                                 <div class="flex-align-center">
-                                    <label class="label-bold-sm">Rating:</label>
-                                    <select name="rating" class="form-select select-sm" required>
+                                    <label for="rating-{{ b.id }}" class="label-bold-sm">Rating:</label>
+                                    <select id="rating-{{ b.id }}" name="rating" class="form-select select-sm" required>
                                         <option value="5">★★★★★ (5 - Outstanding)</option>
                                         <option value="4">★★★★☆ (4 - Great)</option>
                                         <option value="3">★★★☆☆ (3 - Good)</option>
@@ -94,7 +96,8 @@
                                         <option value="1">★☆☆☆☆ (1 - Poor)</option>
                                     </select>
                                 </div>
-                                <textarea name="comment" class="form-textarea textarea-sm" placeholder="Share what you loved about this cultural journey..." rows="2"></textarea>
+                                <label for="comment-{{ b.id }}" class="sr-only">Comment</label>
+                                <textarea id="comment-{{ b.id }}" name="comment" class="form-textarea textarea-sm" placeholder="Share what you loved about this cultural journey..." rows="2"></textarea>
                                 <button type="submit" class="cta-button cta-button-xs align-self-start">
                                     Submit Feedback
                                 </button>

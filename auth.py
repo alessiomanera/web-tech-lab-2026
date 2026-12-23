@@ -62,12 +62,22 @@ def csrf_protect():
 def login_required(f):
     """
     Decorator to ensure a user is logged in before accessing a route.
-    Redirects to the login page if not authenticated.
+    Clears stale sessions and returns a login redirect or JSON 401.
     """
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if session.get('user_id') is None:
-            return redirect(url_for('auth.login', next=request.path))
+        user_id = session.get('user_id')
+        if user_id is None or get_db().execute(
+            "SELECT id FROM users WHERE id = ?", (user_id,)
+        ).fetchone() is None:
+            if user_id is not None:
+                session.clear()
+            if request.path.startswith('/api/'):
+                return jsonify({'error': 'Please log in to continue.'}), 401
+            target = request.path
+            if request.method == 'GET' and request.query_string:
+                target = request.full_path
+            return redirect(url_for('auth.login', next=_safe_next_target(target)))
         return f(*args, **kwargs)
     return decorated_function
 
@@ -79,10 +89,12 @@ def _safe_next_target(raw_target):
     """
     if not raw_target:
         return None
-    parsed = urlparse(raw_target)
-    if parsed.scheme or parsed.netloc:
+    if '\\' in raw_target or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in raw_target):
         return None
     if not raw_target.startswith('/') or raw_target.startswith('//'):
+        return None
+    parsed = urlparse(raw_target)
+    if parsed.scheme or parsed.netloc:
         return None
     return raw_target
 
@@ -95,7 +107,7 @@ def register():
     """
     if request.method == 'POST':
         name = (request.form.get('name') or '').strip()
-        email = (request.form.get('email') or '').strip()
+        email = (request.form.get('email') or '').strip().lower()
         password = request.form.get('password') or ''
         preferences = request.form.get('preferences')
 
@@ -107,7 +119,7 @@ def register():
 
         # Check if user exists
         existing = db.execute(
-            "SELECT id FROM users WHERE email = ?", (email,)
+            "SELECT id FROM users WHERE email = ? COLLATE NOCASE", (email,)
         ).fetchone()
 
         if existing:
@@ -138,28 +150,28 @@ def login():
     Handles user login.
     On POST, verifies credentials against the database and establishes a session.
     """
+    target = _safe_next_target(request.args.get('next') or request.form.get('next'))
     if request.method == 'POST':
         email = (request.form.get('email') or '').strip()
         password = request.form.get('password') or ''
 
         if not email or not password:
             flash('Please fill in all required fields.')
-            return redirect(url_for('auth.login'))
+            return redirect(url_for('auth.login', next=target))
 
         db = get_db()
         user = db.execute(
-            "SELECT * FROM users WHERE email = ?", (email,)
+            "SELECT * FROM users WHERE email = ? COLLATE NOCASE", (email,)
         ).fetchone()
 
         if not user or not check_password_hash(user['password_hash'], password):
             flash('Please check your login details and try again.')
-            return redirect(url_for('auth.login'))
+            return redirect(url_for('auth.login', next=target))
 
         session['user_id'] = user['id']
-        target = _safe_next_target(request.args.get('next') or request.form.get('next'))
         return redirect(target or url_for('main.home'))
 
-    return render_template('login.html')
+    return render_template('login.html', next_target=target)
 
 
 @auth_bp.route('/logout', methods=['POST'])
