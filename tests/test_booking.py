@@ -163,14 +163,17 @@ class BookingTestCase(BaseTestCase):
         data = response.get_json()
         self.assertIn('Visit date cannot be in the past', data['error'])
 
-    def test_api_book_date_beyond_window_rejected(self):
+    @patch('routes.datetime', wraps=datetime)
+    def test_api_book_date_beyond_window_rejected(self, clock):
         """POST /api/book rejects a visit date past the 90-day booking window.
 
         The date picker caps itself at +90 days, but that is a browser
         convenience: a request can reach the API without it, so the bound has
         to hold server-side too.
         """
-        far_future = (datetime.now().date() + timedelta(days=91)).strftime('%Y-%m-%d')
+        now = datetime(2026, 8, 1, 23, 59)
+        clock.now.return_value = now
+        far_future = (now.date() + timedelta(days=91)).isoformat()
         payload = {
             'experience_id': 1,
             'visit_date': far_future,
@@ -185,9 +188,12 @@ class BookingTestCase(BaseTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn('90', response.get_json()['error'])
 
-    def test_api_book_accepts_last_day_of_window(self):
+    @patch('routes.datetime', wraps=datetime)
+    def test_api_book_accepts_last_day_of_window(self, clock):
         """The 90th day is still bookable: the bound is inclusive, not off by one."""
-        edge = (datetime.now().date() + timedelta(days=90)).strftime('%Y-%m-%d')
+        now = datetime(2026, 8, 1, 23, 59)
+        clock.now.return_value = now
+        edge = (now.date() + timedelta(days=90)).isoformat()
         payload = {
             'experience_id': 1,
             'visit_date': edge,
@@ -304,6 +310,31 @@ class BookingTestCase(BaseTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn(b'Please select an experience, visit date, and time slot.', response.data)
         self.assertIn(b'id="booking-form"', response.data)
+
+    def test_rejected_booking_form_preserves_submitted_fields(self):
+        with patch('routes.datetime', wraps=datetime) as clock:
+            clock.now.return_value = datetime(2026, 8, 2, 8)
+            response = self.client.post('/booking', data={
+                'experience_id': 1, 'visit_date': '2026-08-01', 'time_slot': '11:30 - 13:00',
+                'guests_count': 3, 'selected_addons_json': '[{"id": "audio", "price": 0}]',
+            })
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b'Visit date cannot be in the past.', response.data)
+        self.assertRegex(response.data, rb'id="visit-date"[^>]*value="2026-08-01"')
+        self.assertRegex(response.data, rb'data-slot="11:30 - 13:00"\s+aria-pressed="true"')
+        self.assertIn(b'<option value="3" selected>', response.data)
+        self.assertIn(b"""data-selected-addons='["audio"]'""", response.data)
+
+    def test_api_book_experience_id_requires_integer_or_digit_string(self):
+        with patch('routes.datetime', wraps=datetime) as clock:
+            clock.now.return_value = datetime(2026, 8, 1, 8)
+            payload = {'visit_date': '2026-08-02', 'time_slot': '09:30 - 11:00'}
+            for value, status in ((1.9, 400), (1.0, 400), (True, 400), ('+1', 400), ('1', 200)):
+                with self.subTest(value=value, value_type=type(value)):
+                    response = self.client.post('/api/book', json={**payload, 'experience_id': value})
+                    self.assertEqual(response.status_code, status)
+        with self.app.app_context():
+            self.assertEqual(database.get_db().execute('SELECT COUNT(*) FROM tickets').fetchone()[0], 1)
 
     def test_api_book_ignores_unhashable_addon_id(self):
         visit_date = (datetime.now().date() + timedelta(days=1)).isoformat()

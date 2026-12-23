@@ -28,7 +28,7 @@
     /* Canonical Utility Accents */
     --success-color: #88D498; /* Canonical Soft Green */
     --success-hover: #6FC182;
-    --error-color: #FF6B6B;
+    --error-color: var(--primary-text);
     --error-bg: #FFEBEB;
     --review-bg: #EBF4FF;
 

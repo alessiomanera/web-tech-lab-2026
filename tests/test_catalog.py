@@ -66,6 +66,16 @@ class CatalogTestCase(BaseTestCase):
         self.assertEqual(response.status_code, 404)
         self.assertIn('Page Not Found', response.get_data(as_text=True))
 
+    def test_experience_detail_outside_sqlite_integer_range_is_not_found(self):
+        self.app.config['PROPAGATE_EXCEPTIONS'] = False
+        self.assertEqual(self.client.get('/experiences/9223372036854775808').status_code, 404)
+
+    def test_catalog_keeps_theme_in_search_and_city_links(self):
+        html = self.client.get('/experiences?theme=Renaissance').get_data(as_text=True)
+        self.assertIn('name="theme" value="Renaissance"', html)
+        self.assertIn('city=Florence&amp;theme=Renaissance', html)
+        self.assertIn('href="/experiences" class="cta-button cta-button-outline cta-button-reset"', html)
+
     def test_museums_directory(self):
         """GET /museums renders the list of baseline cultural institutions."""
         response = self.client.get('/museums')

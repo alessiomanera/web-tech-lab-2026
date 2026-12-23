@@ -115,6 +115,22 @@ class ConciergeTestCase(BaseTestCase):
                 user = db.execute("SELECT preferences FROM users WHERE id = 1").fetchone()
                 self.assertEqual(user['preferences'], mock_updated_profile)
 
+    def test_pending_gemini_reply_does_not_restore_reset_profile(self):
+        def finish_reply(**kwargs):
+            self.assertIsNotNone(kwargs['current_profile'])
+            with self.app.app_context():
+                self.assertEqual(self.client.post('/api/profile/reset-memory').status_code, 200)
+            return 'Benvenuto!', 'Stale profile'
+
+        with patch.dict('os.environ', {'GEMINI_API_KEY': 'mock_valid_key'}), \
+                patch('routes._call_gemini_concierge', side_effect=finish_reply):
+            response = self.client.post('/api/chat', json={'message': 'Florence'})
+        self.assertFalse(response.get_json()['offline'])
+        self.assertIsNone(response.get_json()['updated_profile'])
+        with self.app.app_context():
+            row = database.get_db().execute('SELECT preferences FROM users WHERE id = 1').fetchone()
+            self.assertIsNone(row['preferences'])
+
     def test_stored_taste_profile_is_escaped_in_page(self):
         """A taste profile containing markup is rendered as text, never as HTML."""
         with self.app.app_context():
@@ -203,6 +219,7 @@ class ConciergeTestCase(BaseTestCase):
         self.assertEqual(response.get_json()['updated_profile'], '### Cultural Taste Profile')
         self.assertEqual(client.call_args.kwargs['api_key'], 'mock_valid_key')
         self.assertEqual(client.call_args.kwargs['http_options'].timeout, 30000)
+        self.assertEqual(client.call_args.kwargs['http_options'].api_version, 'v1beta')
 
         attempts = [call.kwargs for call in generate.call_args_list]
         self.assertEqual([attempt['model'] for attempt in attempts], ['mock-primary', 'gemini-flash-lite-latest'])

@@ -15,7 +15,11 @@
     </div>
     {% endif %}
 
-    <form id="booking-form" method="POST" action="{{ url_for('main.booking') }}">
+    {% set active_slot = selected_slot|default(time_slots[0]) %}
+    {% set active_guests = guests_count|default(1) %}
+    {% if active_guests not in range(1, 7) %}{% set active_guests = 1 %}{% endif %}
+    <form id="booking-form" method="POST" action="{{ url_for('main.booking') }}"
+          data-selected-addons='{{ selected_addon_ids|default([])|tojson }}'{% if error %} data-retry{% endif %}>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="experience_id" id="hidden-experience-id" value="{{ selected_exp.id if selected_exp else '' }}">
         <input type="hidden" name="visit_date" id="hidden-visit-date">
@@ -25,7 +29,7 @@
 
         <!-- Wizard Progress Indicator -->
         <nav class="wizard-progress" aria-label="Booking Steps">
-            <div class="wizard-step-node {% if not ticket %}active{% else %}completed{% endif %}" id="node-1">
+            <div class="wizard-step-node {% if not ticket %}active{% else %}completed{% endif %}" id="node-1"{% if not ticket %} aria-current="step"{% endif %}>
                 <div class="wizard-step-badge">1</div>
                 <span>Package &amp; Add-ons</span>
             </div>
@@ -37,20 +41,21 @@
                 <div class="wizard-step-badge">3</div>
                 <span>Review Summary</span>
             </div>
-            <div class="wizard-step-node {% if ticket %}active{% endif %}" id="node-4">
+            <div class="wizard-step-node {% if ticket %}active{% endif %}" id="node-4"{% if ticket %} aria-current="step"{% endif %}>
                 <div class="wizard-step-badge">4</div>
                 <span>Digital Pass</span>
             </div>
         </nav>
 
         <!-- STEP 1: Package & Add-ons -->
-        <div class="wizard-panel {% if not ticket %}active{% endif %}" id="panel-1">
+        <div class="wizard-panel {% if not ticket %}active{% endif %}" id="panel-1" tabindex="-1">
             <div class="form-group">
                 <label for="exp-select" class="form-label">1. Choose Cultural Experience Package</label>
                 <select id="exp-select" class="form-select" required>
                     <option value="" disabled {% if not selected_exp %}selected{% endif %}>Select an experience from the 12 available...</option>
                     {% for exp in experiences %}
                     <option value="{{ exp.id }}" 
+                            data-title="{{ exp.title }}"
                             data-price="{{ exp.base_price }}" 
                             data-city="{{ exp.city }}"
                             data-duration="{{ exp.duration_minutes }}"
@@ -90,21 +95,21 @@
         </div>
 
         <!-- STEP 2: Date & Time-Slot -->
-        <div class="wizard-panel" id="panel-2">
+        <div class="wizard-panel" id="panel-2" tabindex="-1">
             <div class="form-group">
                 <label for="visit-date" class="form-label">1. Select Visit Date</label>
-                <input type="date" id="visit-date" class="form-input" required>
+                <input type="date" id="visit-date" class="form-input" value="{{ visit_date|default('') }}" required>
             </div>
 
             <div class="form-group">
                 <label for="guests-count" class="form-label">2. Number of Guests (Party Size)</label>
                 <select id="guests-count" class="form-select">
-                    <option value="1" selected>1 Guest (Individual Pass)</option>
-                    <option value="2">2 Guests (Couple / Duo)</option>
-                    <option value="3">3 Guests (Small Group)</option>
-                    <option value="4">4 Guests (Family / Friends)</option>
-                    <option value="5">5 Guests (Group Pass)</option>
-                    <option value="6">6 Guests (Maximum Group)</option>
+                    <option value="1"{% if active_guests == 1 %} selected{% endif %}>1 Guest (Individual Pass)</option>
+                    <option value="2"{% if active_guests == 2 %} selected{% endif %}>2 Guests (Couple / Duo)</option>
+                    <option value="3"{% if active_guests == 3 %} selected{% endif %}>3 Guests (Small Group)</option>
+                    <option value="4"{% if active_guests == 4 %} selected{% endif %}>4 Guests (Family / Friends)</option>
+                    <option value="5"{% if active_guests == 5 %} selected{% endif %}>5 Guests (Group Pass)</option>
+                    <option value="6"{% if active_guests == 6 %} selected{% endif %}>6 Guests (Maximum Group)</option>
                 </select>
             </div>
 
@@ -113,13 +118,14 @@
                 <div class="time-slot-grid" id="time-slots-container">
                     {% for slot in time_slots %}
                     <button type="button"
-                            class="time-slot-pill{% if loop.first %} active{% endif %}"
+                            class="time-slot-pill{% if slot == active_slot %} active{% endif %}"
                             data-slot="{{ slot }}"
-                            aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ slot }}</button>
+                            aria-pressed="{{ 'true' if slot == active_slot else 'false' }}">{{ slot }}</button>
                     {% endfor %}
                 </div>
             </div>
 
+            <div id="booking-error-msg" class="error-message mb-1" role="alert"></div>
             <div class="wizard-footer">
                 <button type="button" id="btn-back-to-step1" class="cta-button cta-button-outline">&larr; Back</button>
                 <button type="button" id="btn-to-step3" class="cta-button">Review Summary &rarr;</button>
@@ -127,7 +133,7 @@
         </div>
 
         <!-- STEP 3: Review & Summary -->
-        <div class="wizard-panel" id="panel-3">
+        <div class="wizard-panel" id="panel-3" tabindex="-1">
             <h3 class="summary-title">Booking Summary</h3>
             
             <div class="summary-box">
@@ -156,12 +162,10 @@
                 </div>
 
                 <div class="flex-between-center wizard-footer">
-                    <span class="text-uppercase-lg font-weight-800">Total Payable</span>
+                    <span class="text-uppercase-lg font-weight-800">Booking Total</span>
                     <span id="summary-total-price" class="summary-total-price-val">€0.00</span>
                 </div>
             </div>
-
-            <div id="booking-error-msg" class="error-message mb-1"></div>
 
             <div class="flex-between-center">
                 <button type="button" id="btn-back-to-step2" class="cta-button cta-button-outline">&larr; Back</button>
@@ -172,7 +176,7 @@
         </div>
 
         <!-- STEP 4: Confirmed Digital Pass -->
-        <div class="wizard-panel {% if ticket %}active{% endif %}" id="panel-4">
+        <div class="wizard-panel {% if ticket %}active{% endif %}" id="panel-4" tabindex="-1">
             <div class="digital-pass-card">
                 <div class="pass-header">
                     <div>
@@ -196,7 +200,7 @@
                         <strong id="pass-slot">{{ ticket.time_slot if ticket else time_slots[0] }}</strong>
                     </div>
                     <div>
-                        <span class="pass-label">Total Paid</span>
+                        <span class="pass-label">Booking Total</span>
                         <strong id="pass-price">€{{ "%.2f"|format(ticket.total_price) if ticket else '26.00' }}</strong>
                     </div>
                 </div>

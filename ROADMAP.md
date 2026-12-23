@@ -70,15 +70,15 @@ This document serves as the master source of truth and historical tracking timel
   - [x] Render server-side flash messages as Neubrutalist alert boxes on the authentication forms (`login.html`, `register.html`).
 - [x] **Experience Economy Page Templates**
   - [x] `templates/index.html`: Landing page with hero banner, 3-step value workflow, and trending packages.
-  - [x] `templates/experiences.html`: Full 12-Experience catalog with search bar, city/theme filter pills, and Standard/Compact view switcher with `localStorage` persistence.
+  - [x] `templates/experiences.html`: Full 12-Experience catalog with search bar, city pills, a theme URL filter, and Standard/Compact view switcher with `localStorage` persistence.
   - [x] `templates/experience_detail.html`: Deep-dive view with full itinerary, included perks, and customizable add-ons.
   - [x] `templates/booking.html`: 4-step wizard (Package & Add-ons $\rightarrow$ Date & Slot $\rightarrow$ Summary $\rightarrow$ Digital Pass).
   - [x] `templates/guide.html`: AI Cultural Concierge with grounded RAG, in-chat booking cards, and live Markdown taste memory panel.
   - [x] `templates/profile.html`: User dashboard with active digital passes, visit review/feedback loops, and taste memory inspector.
   - [x] `templates/login.html` & `templates/register.html`: Neubrutalist authentication forms.
-- [x] **Client-Side Interactions (`static/js/main.js`, `static/js/bookingWizard.js`)**
+- [x] **Client-Side Interactions (`static/js/bookingWizard.js`, `static/js/profile.js`)**
   - [x] 4-step wizard state machine and dynamic addon price calculations.
-  - [x] Time-slot selection and date bounding (today to +90 days).
+  - [x] Time-slot selection and date bounding (first day with an available slot through 90 calendar days from today).
   - [x] Asynchronous feedback and review submission handlers.
 
 ---
@@ -103,9 +103,9 @@ This document serves as the master source of truth and historical tracking timel
 
 ## Phase 5: Dynamic Integration & Authentication
 - [x] **User Authentication & Session Management (`auth.py`)**
-  - [x] Registration handler (`/register` POST) with secure password hashing via `werkzeug.security.generate_password_hash`.
+  - [x] Registration handler (`/register` POST) with Werkzeug's default scrypt password hashing via `werkzeug.security.generate_password_hash`.
   - [x] Login handler (`/login` POST) with password verification via `check_password_hash`.
-  - [x] Session establishment (`session['user_id']`) and logout handler (`/logout`).
+  - [x] Session establishment (`session['user_id']` in a signed client-side cookie) and logout handler (`/logout`).
   - [x] Route protection via `@login_required` decorator (`/booking`, `/concierge`, `/profile`).
 - [x] **Dynamic Catalog & Booking Workflows (`routes.py`)**
   - [x] Query and render 12 experiences with search and city filter on `/experiences`.
@@ -135,7 +135,7 @@ This document serves as the master source of truth and historical tracking timel
 - [x] **Automated Test Suite Scaffold & Execution**
   - [x] Built comprehensive automated test suite using Python standard library `unittest`, **65 tests**, grown from the original 52 by the CSRF and pricing-integrity regression tests from the 2026-09-02 self-audit, then by the booking-window, guest-count and logout-method tests from the independent review that followed.
   - [x] Isolated test databases with full foreign key constraint checks (`test_database.py`).
-  - [x] Authentication and PBKDF2 hashing verification (`test_auth.py`).
+  - [x] Authentication and verification that the stored password hash differs from plaintext and passes Werkzeug's password check (`test_auth.py`).
   - [x] Catalog search and multi-filtering tests (`test_catalog.py`).
   - [x] 4-Step booking engine validation, bounds, and arithmetic tests (`test_booking.py`).
   - [x] Grounded Gemini RAG, recommendation cards, and dynamic taste memory tests (`test_concierge.py`).
@@ -144,7 +144,7 @@ This document serves as the master source of truth and historical tracking timel
 - [x] **Security & Error Handling Verification**
   - [x] Verify SQL injection protection via raw SQLite3 parameterized queries.
   - [x] Verify Cross-Site Scripting (XSS) prevention via Jinja2 auto-escaping.
-  - [x] Verify secure password storage (Werkzeug SHA-256 / PBKDF2).
+  - [x] Verify password storage using Werkzeug's default scrypt method.
   - [x] Implement custom HTTP error pages (`400.html`, `404.html`, `500.html`).
 
 - [x] **Pre-Submission Security & Validation Hardening (Sep 2026)**
@@ -211,4 +211,4 @@ This document serves as the master source of truth and historical tracking timel
   - [x] Package final archive (`.zip`) containing the source code, SQLite database seed, and documentation document as requested in the project guide. Built from a clean clone of the release tag and verified: no environment files, virtualenv, caches or version-control metadata, and the full test suite passes inside the extracted archive.
   - [x] Submit on Moodle ahead of the deadline.
 
-- [x] **2026-12-23 maintenance.** Expanded catalog search, made booking confirmation refresh-safe, hardened JSON validation and sessions, verified concierge cards against the catalog, migrated to `google-genai` 3.12.0, enforced slot start times for bookings and reviews, normalized email case, and made concierge card titles bold. The suite now has 84 passing tests.
+- [x] **2026-12-23 maintenance.** Expanded catalog search, made booking confirmation refresh-safe, hardened JSON validation and sessions, verified concierge cards against the catalog, migrated to `google-genai` 3.12.0, enforced slot start times for bookings and reviews, normalized email case, and made concierge card titles bold. The final pass improved booking recovery and accessibility, preserved catalog filters and login destinations, added a process-local signing key fallback, and protected taste-profile resets. The suite now has 94 passing tests.

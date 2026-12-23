@@ -3,10 +3,35 @@
  * ----------------
  * 4-Step Frictionless Booking Wizard Controller
  * Manages state transitions, dynamic addon price calculations, time-slot selection,
- * and asynchronous booking submission.
+ * and booking form submission.
  */
 
+function dateKey(date) {
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function slotHasStarted(date, slot, now) {
+    const start = slot.split(' - ')[0];
+    return date === dateKey(now) && new Date(`${date}T${start}`) <= now;
+}
+
+function bookingDateBounds(now, slots) {
+    const today = dateKey(now);
+    const min = new Date(now);
+    const max = new Date(now);
+    if (slots.every(slot => slotHasStarted(today, slot, now))) {
+        min.setDate(min.getDate() + 1);
+    }
+    max.setDate(max.getDate() + 90);
+    return { min: dateKey(min), max: dateKey(max) };
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+    const form = document.getElementById('booking-form');
+    if (document.getElementById('panel-4').classList.contains('active')) return;
+
     // -------------------------------------------------------------------------
     // State Management for the multi-step booking wizard
     // -------------------------------------------------------------------------
@@ -20,7 +45,7 @@ document.addEventListener('DOMContentLoaded', () => {
         availableAddons: [],
         selectedAddons: [],
         visitDate: '',
-        timeSlot: '', // set below from whichever pill the server rendered as active
+        timeSlot: '',
         guestsCount: 1,
         totalPrice: 0.0
     };
@@ -35,38 +60,42 @@ document.addEventListener('DOMContentLoaded', () => {
     const step1Price = document.getElementById('step1-price');
     const dateInput = document.getElementById('visit-date');
     const guestsSelect = document.getElementById('guests-count');
-    const timeSlots = document.querySelectorAll('.time-slot-pill');
+    const timeSlots = Array.from(document.querySelectorAll('.time-slot-pill'));
     const errorMsg = document.getElementById('booking-error-msg');
 
-    // The list of valid slots lives server-side (routes.py VALID_TIME_SLOTS);
-    // read the one the template marked active instead of hardcoding a copy here.
-    const initialActiveSlot = document.querySelector('.time-slot-pill.active') || timeSlots[0];
-    if (initialActiveSlot) {
-        state.timeSlot = initialActiveSlot.getAttribute('data-slot');
+    function refreshSlots(now, useDefaultDate = false) {
+        const bounds = bookingDateBounds(now, timeSlots.map(pill => pill.dataset.slot));
+        dateInput.min = bounds.min;
+        dateInput.max = bounds.max;
+        if (useDefaultDate) dateInput.value = bounds.min;
+        timeSlots.forEach(pill => {
+            pill.disabled = slotHasStarted(dateInput.value, pill.dataset.slot, now);
+        });
     }
 
-    // Setup Date Picker Bounds (Today to +90 Days)
-    if (dateInput) {
-        const today = new Date();
-        const yyyy = today.getFullYear();
-        const mm = String(today.getMonth() + 1).padStart(2, '0');
-        const dd = String(today.getDate()).padStart(2, '0');
-        dateInput.min = `${yyyy}-${mm}-${dd}`;
-        dateInput.value = `${yyyy}-${mm}-${dd}`;
-        state.visitDate = `${yyyy}-${mm}-${dd}`;
-
-        const maxDate = new Date(today.getTime() + 90 * 24 * 60 * 60 * 1000);
-        const max_yyyy = maxDate.getFullYear();
-        const max_mm = String(maxDate.getMonth() + 1).padStart(2, '0');
-        const max_dd = String(maxDate.getDate()).padStart(2, '0');
-        dateInput.max = `${max_yyyy}-${max_mm}-${max_dd}`;
+    function selectSlot(selected) {
+        timeSlots.forEach(pill => {
+            pill.classList.toggle('active', pill === selected);
+            pill.setAttribute('aria-pressed', String(pill === selected));
+        });
+        state.timeSlot = selected ? selected.dataset.slot : '';
     }
+
+    refreshSlots(new Date(), !form.hasAttribute('data-retry'));
+    selectSlot(timeSlots.find(pill => !pill.disabled && pill.classList.contains('active'))
+        || timeSlots.find(pill => !pill.disabled));
+    state.guestsCount = Number(guestsSelect.value);
 
     // -------------------------------------------------------------------------
     // Step Navigation Handlers
     // -------------------------------------------------------------------------
     function showStep(step) {
         state.currentStep = step;
+        if (step === 2) {
+            refreshSlots(new Date());
+            selectSlot(timeSlots.find(pill => !pill.disabled && pill.dataset.slot === state.timeSlot)
+                || timeSlots.find(pill => !pill.disabled));
+        }
         
         // Update Panel Visibility
         for (let i = 1; i <= 4; i++) {
@@ -76,8 +105,11 @@ document.addEventListener('DOMContentLoaded', () => {
             if (node) {
                 node.classList.toggle('active', i === step);
                 node.classList.toggle('completed', i < step);
+                if (i === step) node.setAttribute('aria-current', 'step');
+                else node.removeAttribute('aria-current');
             }
         }
+        document.getElementById(`panel-${step}`).focus();
     }
 
     // Dynamic Price Calculation
@@ -93,7 +125,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Render Addons for Selected Experience
-    function renderAddons(addons) {
+    function renderAddons(addons, selectedIds) {
         state.availableAddons = addons;
         state.selectedAddons = [];
         addonsContainer.innerHTML = '';
@@ -120,6 +152,11 @@ document.addEventListener('DOMContentLoaded', () => {
             card.querySelector('.addon-label').textContent = addon.name;
 
             const checkbox = card.querySelector('input[type="checkbox"]');
+            checkbox.checked = selectedIds.includes(addon.id);
+            if (checkbox.checked) {
+                card.classList.add('selected');
+                state.selectedAddons.push(addon);
+            }
             
             card.addEventListener('click', (e) => {
                 // A click on the <label> is already forwarded to the checkbox by
@@ -147,7 +184,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Handle Experience Selection Change
-    function handleExperienceChange() {
+    function handleExperienceChange(selectedIds = []) {
         const selectedOption = expSelect.options[expSelect.selectedIndex];
         if (!selectedOption || !selectedOption.value) return;
 
@@ -165,38 +202,35 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Update preview
         previewBox.classList.remove('is-hidden');
-        previewTitle.textContent = selectedOption.text.split('|')[0].trim();
+        previewTitle.textContent = selectedOption.dataset.title;
         state.experienceTitle = previewTitle.textContent;
         previewCity.textContent = state.city;
         previewDesc.textContent = `Curated ${state.duration}-minute journey with priority access.`;
 
-        renderAddons(addons);
+        renderAddons(addons, selectedIds);
     }
 
     if (expSelect) {
-        expSelect.addEventListener('change', handleExperienceChange);
+        expSelect.addEventListener('change', () => handleExperienceChange());
         // If pre-selected on page load
         if (expSelect.value) {
-            handleExperienceChange();
+            handleExperienceChange(JSON.parse(form.dataset.selectedAddons));
         }
     }
 
     // Time Slot Selection
     timeSlots.forEach(pill => {
         pill.addEventListener('click', () => {
-            timeSlots.forEach(p => {
-                p.classList.remove('active');
-                p.setAttribute('aria-pressed', 'false');
-            });
-            pill.classList.add('active');
-            pill.setAttribute('aria-pressed', 'true');
-            state.timeSlot = pill.getAttribute('data-slot');
+            selectSlot(pill);
+            errorMsg.classList.remove('active');
         });
     });
 
     if (dateInput) {
         dateInput.addEventListener('change', () => {
-            state.visitDate = dateInput.value;
+            refreshSlots(new Date());
+            selectSlot(timeSlots.find(pill => !pill.disabled));
+            errorMsg.classList.remove('active');
         });
     }
 
@@ -232,10 +266,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (btnToStep3) {
         btnToStep3.addEventListener('click', () => {
-            if (!dateInput.value) {
-                alert('Please pick a visit date.');
+            refreshSlots(new Date());
+            const selected = timeSlots.find(pill => pill.dataset.slot === state.timeSlot);
+            const invalidDate = !dateInput.value || !dateInput.validity.valid;
+            if (invalidDate || !selected || selected.disabled) {
+                if (selected?.disabled) selectSlot();
+                errorMsg.textContent = invalidDate
+                    ? `Choose a visit date between ${dateInput.min} and ${dateInput.max}.`
+                    : 'Choose an available time slot.';
+                errorMsg.classList.add('active');
                 return;
             }
+            errorMsg.classList.remove('active');
             state.visitDate = dateInput.value;
             calculateTotal();
 
@@ -263,8 +305,6 @@ document.addEventListener('DOMContentLoaded', () => {
     // -------------------------------------------------------------------------
     if (btnConfirm) {
         btnConfirm.addEventListener('click', () => {
-            if (errorMsg) errorMsg.style.display = 'none';
-            
             // Client-side validation as a UX nicety
             if (!state.experienceId) {
                 alert('Please select a cultural experience package first.');
@@ -284,17 +324,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const hiddenSlot = document.getElementById('hidden-time-slot');
             const hiddenGuests = document.getElementById('hidden-guests-count');
             const hiddenAddons = document.getElementById('hidden-selected-addons-json');
-            const form = document.getElementById('booking-form');
-
             if (hiddenExpId) hiddenExpId.value = state.experienceId;
             if (hiddenDate) hiddenDate.value = state.visitDate;
             if (hiddenSlot) hiddenSlot.value = state.timeSlot;
             if (hiddenGuests) hiddenGuests.value = state.guestsCount;
             if (hiddenAddons) hiddenAddons.value = JSON.stringify(state.selectedAddons);
 
-            if (form) {
-                form.submit();
-            }
+            form.submit();
         });
     }
 });

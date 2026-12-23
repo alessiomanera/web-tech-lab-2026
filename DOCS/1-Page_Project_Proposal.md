@@ -14,15 +14,15 @@ The proposed project is a full-stack web application designed to modernize the c
 
 ### 3. System Modules
 - **Module 1: User Authentication & Cultural Profiling:** secure registration and login (Flask session management, Werkzeug password hashing), account dashboard, and dynamic cultural taste memory tracking.
-- **Module 2: Experience & Museum Catalog Directory:** dynamic catalog presenting curated Italian cultural experiences and baseline museums, detailing venues, themes, durations, pricing, and highlights, with city and theme filters and keyword search across titles, cities, descriptions, themes, highlights, and linked museum names.
-- **Module 3: A 4-Step Ticketing & Reservation Engine:** frictionless booking wizard featuring package selection, customizable add-ons, visit date and time-slot selection for slots that have yet to start, a redirect to the owner's digital pass after a successful booking, and rating and feedback once the visit starts.
-- **Module 4: Grounded AI Cultural Concierge:** conversational discovery powered by the Google Gemini API, using Retrieval-Augmented Generation grounded in SQLite catalog data to minimize hallucinations, trigger in-chat booking cards whose title, city, and price are verified against the catalog, and refine user taste profiles over time.
+- **Module 2: Experience & Museum Catalog Directory:** dynamic catalog presenting curated Italian cultural experiences and baseline museums, detailing venues, themes, durations, pricing, and highlights, with real-time relational querying.
+- **Module 3: A 4-Step Ticketing & Reservation Engine:** frictionless booking wizard featuring package selection, customizable add-ons, visit date and time-slot selection, instant digital booking confirmation, and post-visit rating/feedback.
+- **Module 4: Grounded AI Cultural Concierge:** conversational discovery powered by the Google Gemini API, using Retrieval-Augmented Generation grounded in SQLite catalog data to minimize hallucinations, trigger actionable in-chat booking cards, and refine user taste profiles over time.
 
 ### 4. Tools & Technical Stack
 - **Frontend:** HTML5 (semantic structure, Jinja2 template inheritance), Vanilla CSS3 (custom Neubrutalist design system, no build tools or CSS frameworks), Vanilla JavaScript (ES6+ for async fetch calls, DOM updates, booking wizard state).
-- **Backend:** Python 3.10+ with Flask 3.1.3 (modular Blueprint architecture: `routes.py`, `auth.py`).
+- **Backend:** Python 3 with Flask (modular Blueprint architecture: `routes.py`, `auth.py`).
 - **Database:** SQLite via the standard library `sqlite3` module, using parameterized queries for SQL-injection protection (`database.py`, `schema.sql`).
-- **External AI Integration:** Google Gemini API via the official `google-genai` 3.12.0 SDK, with a configurable model endpoint and a resilient local fallback.
+- **External AI Integration:** Google Gemini API via the official `google-generativeai` SDK, with a configurable model endpoint and a resilient local fallback.
 
 ### 5. UI/UX Design Paradigm (Neubrutalism)
 The interface follows the Neubrutalism aesthetic (inspired by [neubrutalism.com](https://neubrutalism.com/)) for extreme visual clarity, high readability, and zero cognitive load: a stark high-contrast layout (solid black borders, hard offset drop-shadows, no border radius), deliberate accent-color highlighting for calls-to-action and status indicators, and tactile micro-interactions such as mechanical button-press feedback, built to WCAG AA contrast standards, with AAA-level contrast on primary text.

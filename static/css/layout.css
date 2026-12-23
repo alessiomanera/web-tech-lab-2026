@@ -380,6 +380,32 @@ footer .footer-info {
     scrollbar-color: var(--text-primary) var(--bg-color);
 }
 
+@media (min-width: 1024px) and (max-width: 1399px) {
+    header {
+        padding-inline: 2%;
+    }
+    header nav {
+        gap: 0.5rem;
+    }
+    .logo .logo-tag, .logo .logo-accent {
+        padding-inline: 0.4rem;
+    }
+    .nav-links {
+        flex-wrap: nowrap;
+        gap: clamp(0.125rem, 6vw - 3.9rem, 1rem);
+    }
+    .nav-link {
+        padding-inline: 0.15rem;
+        white-space: nowrap;
+    }
+    .nav-actions {
+        gap: 0.375rem;
+    }
+    .nav-cta {
+        padding-inline: 0.4rem;
+    }
+}
+
 @media (max-width: 992px) {
     header {
         padding: 0.75rem 4%;

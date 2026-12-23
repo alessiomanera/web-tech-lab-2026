@@ -31,16 +31,16 @@ A full-stack web application for discovering and booking tickets to museums and 
 | Layer | Choice |
 | :--- | :--- |
 | Frontend | Semantic HTML5 with Jinja2 template inheritance; vanilla CSS3 (custom Neubrutalist design system, no framework); vanilla JavaScript, ES6+ syntax, loaded as classic deferred scripts with no bundler |
-| Backend | Python 3.10+ and Flask 3.1.3, application-factory pattern, two Blueprints (`routes.py`, `auth.py`) |
+| Backend | Python 3.11 or newer and Flask 3.1.3, application-factory pattern, two Blueprints (`routes.py`, `auth.py`) |
 | Database | Raw SQLite3 with parameterized queries via the standard library `sqlite3`. No ORM. Tables: `users`, `museums`, `exhibitions`, `experiences`, `tickets` |
 | AI | Google Gemini (`gemini-flash-lite-latest`, set via `GEMINI_MODEL`) through the `google-genai` 3.12.0 SDK, with RAG grounding on the live `experiences` catalog |
-| Tests | 84 integration tests using the standard library `unittest` |
+| Tests | 94 integration tests using the standard library `unittest` |
 
 ---
 
 ## Quick start
 
-Requires Python 3.10 or newer. Git is only needed if you are cloning; if you already have this as a folder, start at step 2 from inside it.
+Requires Python 3.11 or newer. If you already have the project folder, start at step 2 from inside it. Git is only needed to clone the project.
 
 ```bash
 # 1. Get the code
@@ -48,7 +48,8 @@ git clone https://github.com/alessiomanera/web-tech-lab-2026.git
 cd web-tech-lab-2026
 
 # 2. Create and activate a virtual environment
-python -m venv venv
+python3 -m venv venv         # macOS / Linux
+# Windows: python -m venv venv
 #    Windows (PowerShell):  .\venv\Scripts\Activate.ps1
 #    Windows (cmd):         .\venv\Scripts\activate.bat
 #    macOS / Linux:         source venv/bin/activate
@@ -69,7 +70,7 @@ python app.py               # then open http://127.0.0.1:5000/
 
 **Demo account:** `alessio@example.com` / `password123`
 
-Search matches experience titles, cities, descriptions, themes, highlights, and linked museum names. The wizard accepts slots that have yet to start, up to 90 days ahead. A successful submission redirects to the owner's digital pass, and reviews open when the visit starts.
+Search matches experience titles, cities, descriptions, themes, highlights, and linked museum names. An optional `?theme=` URL filter stays in effect during search and city changes until Reset. The wizard selects the first available slot by default, uses a 90-calendar-day window, and preserves the user's choices after validation errors. The review and digital pass show the Booking Total. The app does not collect payment. A successful submission redirects to the owner's digital pass, which is also linked from the profile. Reviews open when the visit starts.
 
 > `seed.py` drops and recreates every table. Anything created since the last seed is permanently deleted.
 
@@ -84,7 +85,7 @@ The concierge is the core feature, and it needs a key to do real RAG grounding. 
 
 Without a key the app still starts and every other module works, but the concierge drops to a labelled offline mode: a keyword matcher returning one templated card, with no RAG grounding and no taste-profile updates. It is a safety net for network and quota failures, not an equivalent of the real concierge.
 
-`FLASK_SECRET_KEY`, the other setting in `.env`, signs session cookies. The placeholder is fine for local evaluation and does not need changing.
+`FLASK_SECRET_KEY` signs session cookies. If the setting is missing, empty, or still the placeholder, the app generates a key for the current process. Logins end on restart unless you set a persistent key. Setup works with the template values.
 
 ---
 
@@ -94,7 +95,7 @@ Without a key the app still starts and every other module works, but the concier
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-84 tests, all passing. They run at integration level against an isolated temporary SQLite database created and destroyed per test, covering database constraints, authentication and CSRF, catalog filtering, booking and pricing arithmetic, the concierge's RAG and fallback paths, the feedback loop, and the custom error pages. Per-module detail is in section 5 of the project report.
+94 tests, all passing. They run at integration level against an isolated temporary SQLite database created and destroyed per test, covering database constraints, authentication and CSRF, catalog filtering, booking and pricing arithmetic, the concierge's RAG and fallback paths, the feedback loop, and the custom error pages. Per-module detail is in section 5 of the project report.
 
 ---
 
@@ -109,8 +110,8 @@ auth.py           # 3 auth routes for register, login, and logout, plus @login_r
 seed.py           # populates 12 museums, 12 experiences, demo account
 templates/        # 13 Jinja2 templates: base.html plus 12 that extend it
 static/css/       # variables, layout, components, utilities
-static/js/        # main, api, ui, bookingWizard, concierge, profile
-tests/            # 84 unittest integration tests
+static/js/        # api, ui, bookingWizard, concierge, profile
+tests/            # 94 unittest integration tests
 DOCS/             # project report, 1-page proposal, competitor analysis
 DOCS/screenshots/ # UI screenshots used in this README
 ROADMAP.md        # phased development log
