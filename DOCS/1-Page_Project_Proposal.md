@@ -1,6 +1,6 @@
 # Project Proposal: Museum Ticketing & AI Cultural Guide
 
-**Course:** Lab of Web Technologies (AY 2025–26) | **Author:** Alessio Manera (ID: 905639) | **Group:** Group-11 (single-person group) | **Date:** August 19, 2026
+**Course:** Lab of Web Technologies (AY 2025–26) | **Author:** Alessio Manera | **Group:** Group-11 (single-person group) | **Date:** August 19, 2026
 
 ---
 

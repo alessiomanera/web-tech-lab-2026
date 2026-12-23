@@ -31,7 +31,7 @@ This document serves as the master source of truth and historical tracking timel
   - [x] Formulate project purpose and dual core objectives (Ticketing + AI Concierge).
   - [x] Identify primary target audiences (tourists, families, cultural sites).
   - [x] Define the 4 core system modules (User Management, Catalog Directory, Ticketing Engine, AI Concierge).
-  - [x] Define task distribution and roles for single-member delivery (Alessio Manera, ID: 905639).
+  - [x] Define task distribution and roles for single-member delivery (Alessio Manera).
   - [x] Ensure strict 1-page A4 PDF length constraint for Moodle submission.
 - [x] **Coding Guidelines & Documentation Standards**
   - [x] Author comprehensive project overview and coding standards (`README.md`).
@@ -209,4 +209,4 @@ This document serves as the master source of truth and historical tracking timel
 - [ ] **Moodle Submission Packaging**
   - [x] Clean temporary files, caches (`__pycache__`, `.pytest_cache`), and non-essential folders prior to bundling.
   - [x] Package final archive (`.zip`) containing the source code, SQLite database seed, and documentation document as requested in the project guide. Built from a clean clone of the release tag and verified: no environment files, virtualenv, caches or version-control metadata, and the full test suite passes inside the extracted archive.
-  - [ ] Submit on Moodle ahead of the deadline.
+  - [x] Submit on Moodle ahead of the deadline.

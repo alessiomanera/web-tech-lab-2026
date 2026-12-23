@@ -1,7 +1,7 @@
 # Project Report: Museum Ticketing & AI Cultural Guide
 
 **Project:** Museum Ticketing & AI Cultural Guide  
-**Author:** Alessio Manera (Student ID: 905639)  
+**Author:** Alessio Manera  
 **Group:** Group-11 (single-person group)  
 **Course:** Lab of Web Technologies (AY 2025/26), Ca' Foscari University of Venice  
 **Submission date:** September 4, 2026  
