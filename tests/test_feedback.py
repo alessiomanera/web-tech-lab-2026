@@ -6,6 +6,8 @@ Verifies validation, user ownership constraints, and database updates.
 """
 import json
 import database
+from datetime import datetime
+from unittest.mock import patch
 from tests.test_base import BaseTestCase
 
 
@@ -44,11 +46,9 @@ class FeedbackTestCase(BaseTestCase):
             'rating': 5,
             'comment': 'Outstanding docent tour! The Botticelli room was breathtaking.'
         }
-        response = self.client.post(
-            '/api/feedback',
-            data=json.dumps(payload),
-            content_type='application/json'
-        )
+        with patch('routes.datetime', wraps=datetime) as clock:
+            clock.now.side_effect = lambda tz=None: datetime(2026, 8, 1, 9, 30, tzinfo=tz)
+            response = self.client.post('/api/feedback', json=payload)
         self.assertEqual(response.status_code, 200)
         data = response.get_json()
         self.assertTrue(data['success'])
@@ -106,3 +106,49 @@ class FeedbackTestCase(BaseTestCase):
             'booking_id': 10, 'rating': 0, 'comment': 'Lovely'
         })
         self.assertEqual(response.status_code, 400)
+
+    def test_feedback_requires_integer_ids_and_ratings_and_string_comments(self):
+        self.app.config['PROPAGATE_EXCEPTIONS'] = False
+        for key, value in (
+            ('comment', ['great']), ('comment', None), ('booking_id', [10]),
+            ('booking_id', '10'), ('booking_id', 10.5), ('booking_id', True),
+            ('booking_id', 2**64), ('rating', True), ('rating', 4.5),
+        ):
+            with self.subTest(key=key, value=value):
+                payload = {'booking_id': 10, 'rating': 5, 'comment': 'Lovely'}
+                payload[key] = value
+                response = self.client.post('/api/feedback', json=payload)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('error', response.get_json())
+
+    def test_feedback_rejects_visit_that_has_yet_to_start(self):
+        with patch('routes.datetime', wraps=datetime) as clock:
+            clock.now.return_value = datetime(2026, 8, 1, 9, 29)
+            response = self.client.post('/api/feedback', json={'booking_id': 10, 'rating': 5})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('after', response.get_json()['error'])
+
+    def test_profile_shows_feedback_form_only_from_visit_start(self):
+        with patch('routes.datetime', wraps=datetime) as clock:
+            clock.now.return_value = datetime(2026, 8, 1, 9, 29)
+            upcoming = self.client.get('/profile')
+            self.assertNotIn(b'class="feedback-form ', upcoming.data)
+            self.assertIn(b'Reviews open after the visit', upcoming.data)
+
+            clock.now.return_value = datetime(2026, 8, 1, 9, 30)
+            started = self.client.get('/profile')
+            self.assertIn(b'class="feedback-form ', started.data)
+
+            with self.app.app_context():
+                db = database.get_db()
+                db.execute("UPDATE tickets SET feedback_rating = 5, feedback_text = 'Lovely' WHERE id = 10")
+                db.commit()
+
+            clock.now.return_value = datetime(2026, 8, 1, 9, 29)
+            upcoming_with_review = self.client.get('/profile')
+            self.assertIn(b'Reviews open after the visit', upcoming_with_review.data)
+
+            clock.now.return_value = datetime(2026, 8, 1, 9, 30)
+            started_with_review = self.client.get('/profile')
+            self.assertIn(b'Lovely', started_with_review.data)
+            self.assertNotIn(b'class="feedback-form ', started_with_review.data)

@@ -62,11 +62,18 @@ def csrf_protect():
 def login_required(f):
     """
     Decorator to ensure a user is logged in before accessing a route.
-    Redirects to the login page if not authenticated.
+    Clears stale sessions and returns a login redirect or JSON 401.
     """
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if session.get('user_id') is None:
+        user_id = session.get('user_id')
+        if user_id is None or get_db().execute(
+            "SELECT id FROM users WHERE id = ?", (user_id,)
+        ).fetchone() is None:
+            if user_id is not None:
+                session.clear()
+            if request.path.startswith('/api/'):
+                return jsonify({'error': 'Please log in to continue.'}), 401
             return redirect(url_for('auth.login', next=request.path))
         return f(*args, **kwargs)
     return decorated_function
@@ -95,7 +102,7 @@ def register():
     """
     if request.method == 'POST':
         name = (request.form.get('name') or '').strip()
-        email = (request.form.get('email') or '').strip()
+        email = (request.form.get('email') or '').strip().lower()
         password = request.form.get('password') or ''
         preferences = request.form.get('preferences')
 
@@ -107,7 +114,7 @@ def register():
 
         # Check if user exists
         existing = db.execute(
-            "SELECT id FROM users WHERE email = ?", (email,)
+            "SELECT id FROM users WHERE email = ? COLLATE NOCASE", (email,)
         ).fetchone()
 
         if existing:
@@ -148,7 +155,7 @@ def login():
 
         db = get_db()
         user = db.execute(
-            "SELECT * FROM users WHERE email = ?", (email,)
+            "SELECT * FROM users WHERE email = ? COLLATE NOCASE", (email,)
         ).fetchone()
 
         if not user or not check_password_hash(user['password_hash'], password):

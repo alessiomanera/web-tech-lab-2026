@@ -4,6 +4,8 @@ test_catalog.py
 Tests for the Experience & Museum Catalog Directory.
 Verifies multi-criteria filtering, search keyword querying, and detail views.
 """
+from unittest.mock import patch
+from seed import seed_db
 from tests.test_base import BaseTestCase
 
 
@@ -69,3 +71,23 @@ class CatalogTestCase(BaseTestCase):
         response = self.client.get('/museums')
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'Galleria degli Uffizi', response.data)
+
+    def test_seed_catalog_search_covers_theme_highlights_and_museum(self):
+        with patch('seed.create_app', return_value=self.app), patch('builtins.print'):
+            seed_db()
+
+        cases = (
+            ({'q': 'Baroque', 'city': 'Rome', 'theme': 'High Baroque'}, b'Caravaggio in Private'),
+            ({'q': 'Uffizi', 'city': 'Florence'}, b'Botticelli Immersion'),
+            ({'q': 'Egizio', 'city': 'Turin'}, b'Golden Papyrus Quest'),
+            ({'q': 'Arno River panorama', 'city': 'Florence'}, b'Botticelli Immersion'),
+        )
+        for params, title in cases:
+            with self.subTest(params=params):
+                response = self.client.get('/experiences', query_string=params)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(title, response.data)
+
+        for filters in ({'city': 'Turin'}, {'theme': 'High Baroque'}):
+            response = self.client.get('/experiences', query_string={'q': 'Uffizi', **filters})
+            self.assertNotIn(b'Botticelli Immersion', response.data)

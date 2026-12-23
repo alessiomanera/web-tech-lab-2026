@@ -138,6 +138,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 const res = await ApiService.resetMemory();
                 if (res.ok) {
                     memoryBox.innerHTML = renderTasteProfile(null);
+                } else {
+                    const data = await res.json().catch(() => ({}));
+                    alert(data.error || 'Could not reset your taste profile.');
                 }
             } catch (e) {
                 alert('Error resetting profile.');

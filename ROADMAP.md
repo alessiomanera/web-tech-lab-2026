@@ -18,9 +18,9 @@ This document serves as the master source of truth and historical tracking timel
 | 1-page proposal submitted on Moodle | [x] Done | Uploaded 24 Aug 2026 (`PROJECT_PROPOSAL.pdf`). |
 | Professor proposal feedback | [x] Received | 22 Aug 2026, approved, **no revisions requested**. |
 | Exam registration / booking | [x] Confirmed | Booked for Sep 11, 2026. |
-| **Project archive on Moodle** | [ ] **Due Sep 4, 23:55 (guide) / 23:59 (professor email)** | Target: well before Sep 4. |
-| Written exam | [ ] Sep 11, 10:00 (~40 min) | 5 multiple-choice + 3 open-ended; **scope = lecture slides**. |
-| Oral project presentation | [ ] Sep 11, ~11:00 (~30 min) | May be asked to stay as witness for another group. |
+| **Project archive on Moodle** | [x] Done | Submitted ahead of the Sep 4 deadline (23:55 in the guide, 23:59 in the professor's email). |
+| Written exam | [x] Done, Sep 11 at 10:00 (~40 min) | 5 multiple-choice + 3 open-ended; **scope = lecture slides**. |
+| Oral project presentation | [x] Done, Sep 11 at ~11:00 (~30 min) | |
 
 - [x] **Repository Setup & Modular Directory Skeleton**
   - [x] Initialize Git repository with `testing` development branch workflow.
@@ -206,7 +206,9 @@ This document serves as the master source of truth and historical tracking timel
   - [x] Align implementation details with technical evaluation criteria.
   - [x] Document technical architecture, SQL parameterization, RAG grounding, and Neubrutalism design rationale.
   - [x] **High-Contrast Light/Dark Theme System (shipped in `e5c499f`):** canonical Neubrutalist palette (Coral Red `#FF6B6B`, Sky Blue `#74B9FF`, Bold Yellow `#FFD23F`, Soft Green `#88D498`) with a header toggle, `localStorage` persistence, SVG sun/moon icons, and an anti-FOUC bootstrap script in `<head>`.
-- [ ] **Moodle Submission Packaging**
+- [x] **Moodle Submission Packaging**
   - [x] Clean temporary files, caches (`__pycache__`, `.pytest_cache`), and non-essential folders prior to bundling.
   - [x] Package final archive (`.zip`) containing the source code, SQLite database seed, and documentation document as requested in the project guide. Built from a clean clone of the release tag and verified: no environment files, virtualenv, caches or version-control metadata, and the full test suite passes inside the extracted archive.
   - [x] Submit on Moodle ahead of the deadline.
+
+- [x] **2026-12-23 maintenance.** Expanded catalog search, made booking confirmation refresh-safe, hardened JSON validation and sessions, verified concierge cards against the catalog, migrated to `google-genai` 3.12.0, enforced slot start times for bookings and reviews, normalized email case, and made concierge card titles bold. The suite now has 84 passing tests.

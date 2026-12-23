@@ -8,6 +8,9 @@ server-side input validation, pricing calculations, and ticket creation.
 from datetime import datetime, timedelta
 import json
 import database
+import sqlite3
+from unittest.mock import patch
+from routes import create_booking
 from tests.test_base import BaseTestCase
 
 
@@ -269,3 +272,74 @@ class BookingTestCase(BaseTestCase):
             content_type='application/json'
         )
         self.assertEqual(response.status_code, 404)
+
+    def test_booking_post_redirects_to_owner_pass_without_rebooking_on_refresh(self):
+        visit_date = (datetime.now().date() + timedelta(days=1)).isoformat()
+        response = self.client.post('/booking', data={
+            'experience_id': 1, 'visit_date': visit_date, 'time_slot': '09:30 - 11:00'
+        }, follow_redirects=True)
+        self.assertEqual([r.status_code for r in response.history], [302])
+        self.assertEqual(response.request.method, 'GET')
+        self.assertEqual(response.status_code, 200)
+
+        with self.app.app_context():
+            tickets = database.get_db().execute('SELECT booking_code FROM tickets').fetchall()
+        self.assertEqual(len(tickets), 1)
+        code = tickets[0]['booking_code']
+        path = f'/booking/{code}'
+        self.assertEqual(response.request.path, path)
+        self.assertIn(code.encode(), response.data)
+        self.assertIn(code.encode(), self.client.get(path).data)
+        with self.app.app_context():
+            self.assertEqual(database.get_db().execute('SELECT COUNT(*) FROM tickets').fetchone()[0], 1)
+
+        self.assertEqual(self.client.get('/booking/unknown').status_code, 404)
+        self.logout()
+        self.assertEqual(self.client.get(path).status_code, 302)
+        self.register()
+        self.assertEqual(self.client.get(path).status_code, 404)
+
+    def test_invalid_booking_form_shows_error_with_bad_request_status(self):
+        response = self.client.post('/booking', data={'experience_id': 1})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b'Please select an experience, visit date, and time slot.', response.data)
+        self.assertIn(b'id="booking-form"', response.data)
+
+    def test_api_book_ignores_unhashable_addon_id(self):
+        visit_date = (datetime.now().date() + timedelta(days=1)).isoformat()
+        self.app.config['PROPAGATE_EXCEPTIONS'] = False
+        response = self.client.post('/api/book', json={
+            'experience_id': 1, 'visit_date': visit_date, 'time_slot': '09:30 - 11:00',
+            'selected_addons': [{'id': ['docent']}, {'id': 'audio'}],
+        })
+        self.assertEqual(response.status_code, 200)
+        with self.app.app_context():
+            ticket = database.get_db().execute('SELECT total_price FROM tickets').fetchone()
+        self.assertEqual(ticket['total_price'], 73.0)
+
+    def test_today_booking_rejects_started_slot_and_accepts_later_slot(self):
+        now = datetime(2026, 8, 1, 11, 0)
+        data = {'experience_id': 1, 'visit_date': '2026-08-01', 'time_slot': '09:30 - 11:00'}
+        with patch('routes.datetime', wraps=datetime) as clock:
+            clock.now.return_value = now
+            response = self.client.post('/booking', data=data)
+            self.assertEqual(response.status_code, 400)
+            self.assertIn(b'has already started', response.data)
+            data['time_slot'] = '11:30 - 13:00'
+            self.assertEqual(self.client.post('/booking', data=data).status_code, 302)
+
+    def test_booking_retries_only_booking_code_collisions(self):
+        visit_date = (datetime.now().date() + timedelta(days=1)).isoformat()
+        with self.app.app_context(), patch('routes.generate_booking_code') as generate_code:
+            db = database.get_db()
+            generate_code.return_value = 'EXP-2026-FIRST'
+            with self.assertRaises(sqlite3.IntegrityError):
+                create_booking(db, 999, 1, visit_date, '09:30 - 11:00')
+            generate_code.assert_called_once()
+
+            ticket, error = create_booking(db, 1, 1, visit_date, '09:30 - 11:00')
+            self.assertIsNone(error)
+            generate_code.side_effect = [ticket['booking_code'], 'EXP-2026-NEXT']
+            ticket, error = create_booking(db, 1, 1, visit_date, '09:30 - 11:00')
+            self.assertIsNone(error)
+            self.assertEqual(ticket['booking_code'], 'EXP-2026-NEXT')

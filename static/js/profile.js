@@ -38,7 +38,12 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!confirm('Are you sure you want to clear your AI Taste Profile?')) return;
             try {
                 const res = await ApiService.resetMemory();
-                if (res.ok) window.location.reload();
+                if (res.ok) {
+                    window.location.reload();
+                } else {
+                    const data = await res.json().catch(() => ({}));
+                    alert(data.error || 'Could not reset your taste profile.');
+                }
             } catch (err) {
                 alert('Network error. Please try again.');
             }

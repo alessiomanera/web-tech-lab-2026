@@ -70,7 +70,9 @@
 
                     <!-- Feedback / Rating Section -->
                     <div class="feedback-section">
-                        {% if b.feedback_rating %}
+                        {% if not b.visit_started %}
+                        <p>Reviews open after the visit starts.</p>
+                        {% elif b.feedback_rating %}
                         <div class="review-box">
                             <span class="review-label">Your Review:</span>
                             <span class="review-stars">

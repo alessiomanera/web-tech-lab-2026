@@ -17,14 +17,14 @@ Booking a cultural visit in Italy is fragmented and high-friction. Ticketing is 
 
 ### The solution
 
-I built a full-stack web application that does both. It presents a curated catalog of 12 bookable cultural experiences across six Italian cities (Florence, Rome, Venice, Milan, Turin, Naples), backed by 12 museums and cultural sites, one per experience. Alongside the catalog sits a conversational AI concierge that recommends experiences drawn from that same catalog and can place a ready-to-book card directly into the chat. Recommendations are grounded in the application's own relational database rather than the model's open-ended knowledge, so the assistant only suggests things that exist and can actually be booked.
+I built a full-stack web application that does both. It presents a curated catalog of 12 bookable cultural experiences across six Italian cities (Florence, Rome, Venice, Milan, Turin, Naples), backed by 12 museums and cultural sites, one per experience. Alongside the catalog sits a conversational AI concierge that recommends experiences drawn from that same catalog and can place a ready-to-book card directly into the chat. Recommendations are grounded in the application's own relational database, and the server verifies each bookable card against the catalog.
 
 ### The four modules
 
 1. **User authentication and cultural profiling.** Registration and login using Flask server-side sessions and Werkzeug PBKDF2 password hashing. An account dashboard lists digital passes and past visits, and a persisted Markdown "Cultural Taste Profile" is updated by the concierge as the conversation reveals preferences.
-2. **Experience and museum catalog directory.** A dynamic catalog with relational filtering by city, theme, and free-text keyword search, plus per-experience detail pages covering duration, pricing, inclusions, and highlights.
-3. **Four-step ticketing and reservation engine.** A booking wizard: choose the package, pick add-ons, select a visit date and time slot, and receive an instant digital pass with a unique booking code. After the visit, the user can leave a 1 to 5 star rating and a written review, gated to bookings they actually own.
-4. **Grounded AI cultural concierge.** This is the core feature. Conversational discovery runs on the Google Gemini API using Retrieval-Augmented Generation (RAG): the live `experiences` catalog is injected into the model's system instruction so it can only recommend real, bookable packages. The model emits an in-band `[RECOMMEND: id=…, title=…, city=…, price=…]` protocol tag that the front end parses into a bookable card, and it writes back a structured Markdown taste profile that persists across sessions.
+2. **Experience and museum catalog directory.** A dynamic catalog with city and theme filters and keyword search across titles, cities, descriptions, themes, highlights, and linked museum names. Per-experience detail pages cover duration, pricing, inclusions, and highlights.
+3. **Four-step ticketing and reservation engine.** The booking wizard lets the user choose a package, pick add-ons, and select a visit date and a slot that has yet to start. A successful POST redirects to an owner-only GET at `/booking/<booking_code>`, which shows the digital pass. Once the visit starts, the owner can leave a 1 to 5 star rating and a written review.
+4. **Grounded AI cultural concierge.** This is the core feature. Conversational discovery runs on the Google Gemini API using Retrieval-Augmented Generation (RAG): the live `experiences` catalog is injected into the model's system instruction to guide recommendations. The model emits an in-band `[RECOMMEND: id=…, title=…, city=…, price=…]` protocol tag. The server discards tags with unknown or missing IDs and fills in the title, city, and price from the matching catalog entry before the front end renders the card. The concierge writes back a structured Markdown taste profile that persists across sessions.
 
    This path needs a Gemini API key. Without one, or if an API call fails mid-session, the concierge falls back to a limited keyword-matching mode: it matches the message against catalog cities and themes and returns a single templated recommendation card. The fallback performs no RAG grounding, no multi-factor reasoning, and no taste-profile extraction. It exists as a network and quota safety net so the rest of the application stays navigable during evaluation; it is not an equivalent of the real concierge.
 
@@ -54,7 +54,7 @@ python -m venv venv
 # macOS / Linux:          source venv/bin/activate
 # The terminal prompt will display the "(venv)" prefix, confirming activation.
 
-pip install -r requirements.txt   # installs 3 packages: Flask, python-dotenv, google-generativeai
+pip install -r requirements.txt   # installs Flask 3.1.3, python-dotenv 1.2.4, google-genai 3.12.0
 
 # Copy the environment template
 cp .env.example .env        # Windows: copy .env.example .env
@@ -82,13 +82,13 @@ The AI Cultural Concierge (module 4) is the core feature of the project, and it 
 2. Click **Create API key**.
 3. Copy the key and paste it into `.env` as `GEMINI_API_KEY=`, replacing `your_gemini_api_key_here`. This takes about two minutes and needs no credit card.
 
-The model defaults to `gemini-flash-lite-latest` and can be overridden with `GEMINI_MODEL`. With a key, the concierge performs RAG grounding on the live catalog and extracts a persistent taste profile from the conversation.
+The model defaults to `gemini-flash-lite-latest` and can be overridden with `GEMINI_MODEL`. With a key, the concierge uses `google-genai` to perform RAG grounding on the live catalog and extract a persistent taste profile from the conversation. Each Gemini request has a 30-second timeout.
 
 Without a key the app still starts and every other module works, but the concierge drops to a labelled offline demo mode: a deterministic keyword matcher that returns one templated recommendation card, with no RAG grounding and no taste-profile updates. The concierge view shows a banner while this mode is active. The fallback is a resilience feature covering network and quota failures, not a substitute for the real concierge.
 
 ### Demo account
 
-`seed.py` creates a ready-to-use account with a pre-populated Cultural Taste Profile, so the booking flow, concierge, and dashboard are all populated on first login:
+`seed.py` creates a ready-to-use account with a pre-populated Cultural Taste Profile for the concierge and dashboard on first login. The demo account starts with no bookings. Create a booking to demonstrate the digital pass.
 
 | Email | Password |
 | :--- | :--- |
@@ -109,10 +109,10 @@ For clarity, here is how the work breaks down by workstream, all of it carried o
 | Workstream | Concrete artifacts produced |
 | :--- | :--- |
 | **Database and schema design** | `schema.sql` (relational DDL for `users`, `museums`, `exhibitions`, `experiences`, `tickets`, with `ON DELETE CASCADE` on tickets and `ON DELETE SET NULL` on `experiences.museum_id`); `database.py` (per-request `sqlite3` connection context manager with `PRAGMA foreign_keys = ON`); `seed.py` (12 museums, 12 curated experiences across 6 cities, demo account). |
-| **Backend and REST API** | `app.py` (application factory, 400/404/500 handlers); `routes.py` (page routes plus `/api/book`, `/api/chat`, `/api/feedback`, `/api/profile/reset-memory`); `auth.py` (registration, login, logout, `@login_required`, safe `next` redirect handling). Parameterized SQL throughout. |
-| **AI and RAG integration** | `_call_gemini_concierge()` in `routes.py`: RAG prompt construction grounded on the live catalog, the `[RECOMMEND: …]` in-band protocol, Markdown taste-profile extraction and persistence, and the local heuristic fallback matcher. |
+| **Backend and REST API** | `app.py` (application factory, 400/404/500 handlers); `routes.py` (16 routes, including `/booking/<booking_code>` and the four JSON endpoints `/api/book`, `/api/chat`, `/api/feedback`, `/api/profile/reset-memory`); `auth.py` (3 routes for registration, login, and logout, plus `@login_required` and safe `next` redirect handling). Parameterized SQL throughout. |
+| **AI and RAG integration** | `_call_gemini_concierge()` in `routes.py`: RAG prompt construction grounded on the live catalog, verification of `[RECOMMEND: …]` tags against catalog IDs, Markdown taste-profile extraction and persistence, and the local heuristic fallback matcher. |
 | **Frontend and design system** | 13 Jinja2 templates (12 child templates extending the master `base.html` layout); the vanilla Neubrutalist CSS system (`variables.css`, `layout.css`, `components.css`, `utilities.css`); six vanilla JavaScript files (`main.js`, `api.js`, `ui.js`, `bookingWizard.js`, `concierge.js`, `profile.js`) loaded with `defer` in dependency order from `base.html`. These are classic scripts sharing a global scope rather than ES modules, because the app ships without a bundler or build step. Also the anti-FOUC theme bootstrap and the light/dark toggle. |
-| **QA and test suite** | `tests/`: 65 `unittest` integration tests against isolated temporary SQLite databases, covering database constraints, authentication, catalog filtering, booking arithmetic, concierge RAG and fallback, the feedback loop and its validation, and the custom error pages. |
+| **QA and test suite** | `tests/`: 84 `unittest` integration tests against isolated temporary SQLite databases, covering database constraints, authentication, catalog filtering, booking arithmetic, concierge RAG and fallback, the feedback loop and its validation, and the custom error pages. |
 | **Documentation** | `README.md`, `DOCS/1-Page_Project_Proposal.md`, `DOCS/Competitor_Analysis.md`, `ROADMAP.md`, `LICENSE`, and this report. |
 
 As a solo developer, I made every workstream and architectural choice individually traceable: each area above maps to concrete source files, and an incremental git history of over 75 commits documents the implementation step by step.
@@ -143,7 +143,7 @@ Parameterized SQL  ( ? placeholders only, no string interpolation anywhere )
 
 - **No Object-Relational Mapping (ORM).** All persistence is raw `sqlite3` with parameterized queries. I chose this to keep the data layer transparent and auditable, and because it matches the database pattern demonstrated in the course's own `week_5_database_exercise`: raw `sqlite3`, `Row` factory, hand-written SQL, and Werkzeug hashing.
 - **Blueprints** separate authentication (`auth_bp`) from the core application (`main_bp`).
-- **Sessions** use Flask's signed cookies, and `@login_required` gates the booking wizard, concierge, and profile.
+- **Sessions** use Flask's signed cookies, and `@login_required` gates the booking wizard, digital pass, concierge, profile, and JSON endpoints. It clears stale sessions and returns HTTP 401 with a JSON error on API requests that reach it without a valid login.
 - **Error handling** is centralised: `abort(404)` and unhandled errors render branded `400.html`, `404.html`, and `500.html` pages.
 
 ---
@@ -154,17 +154,17 @@ Parameterized SQL  ( ? placeholders only, no string interpolation anywhere )
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-**65 tests, all passing.** They run at integration level, using the real Flask test client against a real SQLite database, isolated in a temporary file that is created and destroyed per test.
+**84 tests, all passing.** They run at integration level, using the real Flask test client against a real SQLite database, isolated in a temporary file that is created and destroyed per test.
 
-| Module | What it proves |
-| :--- | :--- |
-| `test_database.py` | `PRAGMA foreign_keys = ON` is active per connection; `UNIQUE` constraints hold on email and booking code; `ON DELETE CASCADE` and `SET NULL` behave as declared. |
-| `test_auth.py` | Registration; Werkzeug PBKDF2 hashing, with the password never stored in clear; login success and failure; session cleared on logout, which is a POST and refuses GET so it cannot be triggered cross-site; `@login_required` redirects; safe versus rejected `?next=` redirect targets, covering open-redirect protection; and CSRF enforcement, where a POST with a missing or forged token is rejected on both the HTML forms and the JSON API, GET requests are unaffected, and the same request succeeds once the token is presented. |
-| `test_catalog.py` | City, theme, and keyword filtering produce the correct subset; detail pages render; a missing experience id renders the branded custom 404 page. |
-| `test_booking.py` | Four-step wizard rendering; visit-date bounds, including that a date beyond the 90-day window is refused while the 90th day itself still books; time-slot validation; guest-count bounds of 1 to 6, with a fractional count rejected rather than truncated; add-on pricing arithmetic; and that add-on prices are taken from the catalog rather than the request payload. |
-| `test_concierge.py` | Grounded Gemini RAG (mocked) parses `[RECOMMEND: …]` tags and persists the extracted taste profile; the offline heuristic fallback matches by city and by theme; empty messages are rejected; a stored taste profile containing markup is escaped and never rendered as HTML. |
-| `test_feedback.py` | Ratings persist; reviews are gated to the owning user, returning 404 otherwise; non-numeric ratings return 400 rather than 500; ratings outside 1 to 5 are rejected. |
-| `test_errors.py` | Custom `400.html`, `404.html`, and `500.html` pages render with the correct status codes, and the profile dashboard renders. |
+| Module | Tests | What it proves |
+| :--- | ---: | :--- |
+| `test_database.py` | 5 | `PRAGMA foreign_keys = ON` is active per connection; `UNIQUE` constraints hold on email and booking code; `ON DELETE CASCADE` and `SET NULL` behave as declared. |
+| `test_auth.py` | 25 | Case-insensitive registration and login, including legacy mixed-case emails. Stale sessions are cleared and protected APIs return a JSON 401. Also covers Werkzeug PBKDF2 hashing, with the password never stored in clear; login success and failure; session cleared on logout, which is a POST and refuses GET so it cannot be triggered cross-site; `@login_required` redirects; safe versus rejected `?next=` redirect targets, covering open-redirect protection; and CSRF enforcement, where a POST with a missing or forged token is rejected on both the HTML forms and the JSON API, GET requests are unaffected, and the same request succeeds once the token is presented. |
+| `test_catalog.py` | 10 | City, theme, and keyword filtering produce the correct subset. Seeded search covers themes, highlights, and linked museums. Detail pages render, and a missing experience id renders the branded custom 404 page. |
+| `test_booking.py` | 17 | Four-step wizard rendering, owner-only pass redirects without duplicate bookings on refresh, HTTP 400 for invalid booking forms, and retries limited to booking-code collisions. Also covers visit-date bounds, including that a date beyond the 90-day window is refused while the 90th day itself still books; time-slot validation including elapsed slots today; guest-count bounds of 1 to 6, with a fractional count rejected rather than truncated; add-on pricing arithmetic; and that add-on prices are taken from the catalog rather than the request payload. Unhashable add-on IDs are ignored. |
+| `test_concierge.py` | 13 | Grounded Gemini RAG (mocked) verifies `[RECOMMEND: …]` tags and persists the extracted taste profile. Tests cover the prompt, request timeout, model fallback, malformed and non-object JSON, message type and length, and the card title's bold class. The offline heuristic fallback matches by city and theme. Empty messages are rejected, and markup in a stored taste profile is escaped. |
+| `test_feedback.py` | 9 | Ratings persist for the owning user once the visit starts. The API returns 404 for another user's ticket and 400 for invalid field types, out-of-range ratings, or reviews submitted too early. The profile only shows the review form after the slot starts. |
+| `test_errors.py` | 5 | Custom `400.html`, `404.html`, and `500.html` pages render with the correct status codes, and the profile dashboard renders. |
 
 ---
 
@@ -174,13 +174,13 @@ python -m unittest discover -s tests -p "test_*.py" -v
 | :--- | :--- |
 | **SQL injection** | Parameterized queries throughout, using `?` placeholders, verified across every statement in `routes.py`, `auth.py`, `database.py`, and `seed.py`. There is no f-string or `%`-formatted SQL anywhere. |
 | **Password storage** | Werkzeug `generate_password_hash` and `check_password_hash` (PBKDF2-SHA256, per-user salt). Plaintext passwords are never stored or logged. |
-| **Authentication and authorisation** | Flask signed-cookie sessions; `@login_required` on the booking wizard, concierge, and profile; feedback writes verify `user_id` ownership of the target booking. |
+| **Authentication and authorisation** | Flask signed-cookie sessions; `@login_required` on the booking wizard, digital pass, concierge, profile, and JSON endpoints. Pass reads and feedback writes verify `user_id` ownership of the target booking. |
 | **Server-side output escaping** | Jinja2 autoescaping on all templates. The one former `safe` filter on user-controlled taste-profile text was removed and replaced with plain interpolation plus a CSS `white-space: pre-line` class. |
-| **Client-side output escaping** | `concierge.js` escapes every HTML-significant character in user chat input, model output, and the stored taste profile before it reaches the DOM, via `escapeHtml`, with the taste profile written through `textContent` rather than `innerHTML`. `bookingWizard.js` sets add-on names the same way. This closes a reflected and stored XSS vector in the chat renderer. |
+| **Client-side output escaping** | `concierge.js` escapes every HTML-significant character in user chat input, model output, and the stored taste profile before it reaches the DOM, via `escapeHtml`, with each taste profile value and label escaped before the resulting markup is inserted through `innerHTML`. `bookingWizard.js` sets add-on names through `textContent`. This closes a reflected and stored XSS vector in the chat renderer. |
 | **Cross-site request forgery (CSRF)** | Every state-changing request must present a per-session token minted with `secrets.token_urlsafe(32)` and compared with `secrets.compare_digest`. It reaches the server as a hidden `csrf_token` field on the HTML forms and an `X-CSRFToken` header on the JSON endpoints, enforced centrally by a `before_request` hook rather than per route. I implemented it directly rather than pulling in Flask-WTF, so the mechanism stays visible in the codebase. As a second layer, the session cookie is set `HttpOnly` and `SameSite=Lax` explicitly, so the browser will not attach it to a cross-site POST in the first place. Logout is a POST for the same reason: a GET logout can be triggered by anything that loads a URL, including an `<img>` tag on a third-party page. |
 | **Open-redirect protection** | The post-login `?next=` target is accepted only if it is a same-site relative path. Absolute URLs and protocol-relative `//` targets are discarded and the user is sent to the home page. |
-| **Server-side pricing integrity** | A booking request may only name *which* add-ons it wants. `create_booking()` re-reads each add-on's name and price from the chosen experience's own catalog entry, drops unknown ids, and collapses duplicates, so a crafted payload cannot invent an add-on or discount the total. Two regression tests cover this. |
-| **Booking-code collisions** | Booking codes are `EXP-2026-` plus six random alphanumerics on a `UNIQUE` column. Insertion retries on the rare `IntegrityError` instead of surfacing a 500. |
+| **Server-side pricing integrity** | A booking request may only name *which* add-ons it wants. `create_booking()` re-reads each add-on's name and price from the chosen experience's own catalog entry, drops unknown ids, and collapses duplicates, so a crafted payload cannot invent an add-on or discount the total. Regression tests cover catalog pricing, unknown IDs, and unhashable IDs. |
+| **Booking-code collisions** | Booking codes are `EXP-2026-` plus six random alphanumerics on a `UNIQUE` column. Insertion retries only when that booking code already exists. |
 
 ---
 
@@ -193,6 +193,6 @@ These are the honest scope boundaries of what I delivered:
 - **RAG grounding covers the `experiences` table only**, meaning the 12 bookable packages. It does not ground on `museums` or `exhibitions`, and it does not know venue logistics such as street addresses, general opening hours, or physical accessibility.
 - **`exhibitions` is schema-only.** The table exists in `schema.sql`, is populated by `seed.py`, and enforces a foreign key to `museums`, but no route or template currently reads from it.
 - **No payment integration.** Booking issues a digital pass and a booking code; no money changes hands.
-- **No capacity or inventory model.** Time slots never sell out, and there is no per-slot seat count. Bookings are accepted from today up to 90 days ahead, enforced on the server as well as in the date picker.
+- **No capacity or inventory model.** Time slots never sell out, and there is no per-slot seat count. The server and date picker enforce the window from today through 90 days ahead. The server also rejects a slot that has already started, using its local clock.
 - **Not a production deployment.** SQLite and the Flask development server are appropriate for this assignment and for local evaluation, not for production traffic.
 - **Responsive coverage** is verified at 320, 375, 768, and 1440 px across every page, with no horizontal overflow at any width. The layout is nonetheless designed desktop-first: a phone gets a correct stacked layout rather than a purpose-built mobile experience.

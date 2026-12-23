@@ -4,7 +4,7 @@
 **Course:** Lab of Web Technologies (AY 2025/26)  
 **Group:** Group-11 (single-person group)
 
-A full-stack web application for discovering and booking tickets to museums and cultural sites in Italy, paired with an AI cultural concierge. The concierge runs on Google Gemini using Retrieval-Augmented Generation over the application's own SQLite catalog, so it only ever recommends experiences that exist and can actually be booked.
+A full-stack web application for discovering and booking tickets to museums and cultural sites in Italy, paired with an AI cultural concierge. The concierge runs on Google Gemini using Retrieval-Augmented Generation over the application's own SQLite catalog, and the server verifies every recommendation card against that catalog.
 
 > **Full documentation is in [`DOCS/PROJECT_REPORT.md`](DOCS/PROJECT_REPORT.md)** (also provided as a PDF). It covers the goals, architecture, contributions, testing, security measures, and known limitations. This README is the short version: what it is, and how to run it.
 
@@ -31,10 +31,10 @@ A full-stack web application for discovering and booking tickets to museums and 
 | Layer | Choice |
 | :--- | :--- |
 | Frontend | Semantic HTML5 with Jinja2 template inheritance; vanilla CSS3 (custom Neubrutalist design system, no framework); vanilla JavaScript, ES6+ syntax, loaded as classic deferred scripts with no bundler |
-| Backend | Python 3 and Flask, application-factory pattern, two Blueprints (`routes.py`, `auth.py`) |
+| Backend | Python 3.10+ and Flask 3.1.3, application-factory pattern, two Blueprints (`routes.py`, `auth.py`) |
 | Database | Raw SQLite3 with parameterized queries via the standard library `sqlite3`. No ORM. Tables: `users`, `museums`, `exhibitions`, `experiences`, `tickets` |
-| AI | Google Gemini (`gemini-flash-lite-latest`, set via `GEMINI_MODEL`) through the `google-generativeai` SDK, with RAG grounding on the live `experiences` catalog |
-| Tests | 65 integration tests using the standard library `unittest` |
+| AI | Google Gemini (`gemini-flash-lite-latest`, set via `GEMINI_MODEL`) through the `google-genai` 3.12.0 SDK, with RAG grounding on the live `experiences` catalog |
+| Tests | 84 integration tests using the standard library `unittest` |
 
 ---
 
@@ -54,7 +54,7 @@ python -m venv venv
 #    macOS / Linux:         source venv/bin/activate
 #    Your prompt should now start with "(venv)".
 
-# 3. Install dependencies (3 packages: Flask, python-dotenv, google-generativeai)
+# 3. Install dependencies (Flask 3.1.3, python-dotenv 1.2.4, google-genai 3.12.0)
 pip install -r requirements.txt
 
 # 4. Create your .env from the template
@@ -68,6 +68,8 @@ python app.py               # then open http://127.0.0.1:5000/
 ```
 
 **Demo account:** `alessio@example.com` / `password123`
+
+Search matches experience titles, cities, descriptions, themes, highlights, and linked museum names. The wizard accepts slots that have yet to start, up to 90 days ahead. A successful submission redirects to the owner's digital pass, and reviews open when the visit starts.
 
 > `seed.py` drops and recreates every table. Anything created since the last seed is permanently deleted.
 
@@ -92,7 +94,7 @@ Without a key the app still starts and every other module works, but the concier
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-65 tests, all passing. They run at integration level against an isolated temporary SQLite database created and destroyed per test, covering database constraints, authentication and CSRF, catalog filtering, booking and pricing arithmetic, the concierge's RAG and fallback paths, the feedback loop, and the custom error pages. Per-module detail is in section 5 of the project report.
+84 tests, all passing. They run at integration level against an isolated temporary SQLite database created and destroyed per test, covering database constraints, authentication and CSRF, catalog filtering, booking and pricing arithmetic, the concierge's RAG and fallback paths, the feedback loop, and the custom error pages. Per-module detail is in section 5 of the project report.
 
 ---
 
@@ -102,13 +104,13 @@ python -m unittest discover -s tests -p "test_*.py" -v
 app.py            # application factory and entry point
 database.py       # per-request SQLite connection, PRAGMA foreign_keys = ON
 schema.sql        # table definitions
-routes.py         # main Blueprint: pages plus /api/book, /api/chat, /api/feedback
-auth.py           # auth Blueprint: register, login, logout, @login_required
+routes.py         # 16 main routes including /booking/<booking_code>, /api/book, /api/chat, /api/feedback, /api/profile/reset-memory
+auth.py           # 3 auth routes for register, login, and logout, plus @login_required
 seed.py           # populates 12 museums, 12 experiences, demo account
 templates/        # 13 Jinja2 templates: base.html plus 12 that extend it
 static/css/       # variables, layout, components, utilities
 static/js/        # main, api, ui, bookingWizard, concierge, profile
-tests/            # 65 unittest integration tests
+tests/            # 84 unittest integration tests
 DOCS/             # project report, 1-page proposal, competitor analysis
 DOCS/screenshots/ # UI screenshots used in this README
 ROADMAP.md        # phased development log

@@ -1221,6 +1221,10 @@
     padding-top: 0.75rem;
 }
 
+.font-bold {
+    font-weight: 700;
+}
+
 .font-bold-lg {
     font-size: 1.15rem;
     font-weight: 900;
@@ -1585,4 +1589,3 @@
     line-height: 1.6;
     font-size: 1.1rem;
 }
-

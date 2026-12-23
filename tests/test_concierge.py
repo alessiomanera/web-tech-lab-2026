@@ -9,6 +9,9 @@ and taste profile resets.
 import json
 from unittest.mock import patch
 import database
+import re
+from types import SimpleNamespace
+from unittest.mock import patch
 from tests.test_base import BaseTestCase
 
 
@@ -137,3 +140,84 @@ class ConciergeTestCase(BaseTestCase):
             db = database.get_db()
             user = db.execute("SELECT preferences FROM users WHERE id = 1").fetchone()
             self.assertIsNone(user['preferences'])
+
+    def test_json_endpoints_reject_bad_bodies_with_json_errors(self):
+        self.app.config['PROPAGATE_EXCEPTIONS'] = False
+        for path in ('/api/chat', '/api/book', '/api/feedback'):
+            for body, content_type in (
+                ('[1]', 'application/json'), ('null', 'application/json'),
+                ('"message"', 'application/json'), ('42', 'application/json'),
+                ('{', 'application/json'), ('{}', 'text/plain'),
+            ):
+                with self.subTest(path=path, body=body, content_type=content_type):
+                    with patch.dict('os.environ', {'GEMINI_API_KEY': ''}):
+                        response = self.client.post(path, data=body, content_type=content_type)
+                    self.assertEqual(response.status_code, 400)
+                    self.assertTrue(response.is_json)
+                    self.assertIn('error', response.get_json())
+
+    def test_chat_validates_type_and_message_length(self):
+        self.app.config['PROPAGATE_EXCEPTIONS'] = False
+        with patch.dict('os.environ', {'GEMINI_API_KEY': ''}):
+            for message in (['Florence'], None, 'x' * 1001, ' ' + 'x' * 1000):
+                with self.subTest(type=type(message).__name__):
+                    response = self.client.post('/api/chat', json={'message': message})
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn('error', response.get_json())
+            self.assertEqual(self.client.post('/api/chat', json={'message': 'x' * 1000}).status_code, 200)
+        page = self.client.get('/concierge')
+        self.assertRegex(page.get_data(as_text=True), r'<input[^>]+id="chat-input"[^>]+maxlength="1000"')
+
+    @patch('routes._call_gemini_concierge')
+    def test_gemini_recommendation_tags_use_only_catalog_data(self, call_gemini):
+        call_gemini.return_value = (
+            'Start [RECOMMEND: id=1, title="Invented", city="Venice", price=0.01] '
+            '[RECOMMEND: price=1, id=2] [RECOMMEND: id=999] '
+            '[RECOMMEND: title="Unknown, id=1, place"] End', None,
+        )
+        with patch.dict('os.environ', {'GEMINI_API_KEY': 'mock_valid_key'}):
+            response = self.client.post('/api/chat', json={'message': 'Any suggestions?'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()['response'], (
+            'Start [RECOMMEND: id=1, title="Uffizi VIP Masterpieces Tour", city="Florence", price=65.00] '
+            '[RECOMMEND: id=2, title="Colosseum & Roman Forum Twilight Walk", city="Rome", price=55.00] '
+            '  End'
+        ))
+
+    @patch('google.genai.Client', autospec=True)
+    def test_genai_client_prompt_timeout_profile_split_and_model_fallback(self, client):
+        with self.app.app_context():
+            db = database.get_db()
+            db.execute("UPDATE experiences SET title = 'Renaissance Immersion' WHERE id = 1")
+            db.commit()
+        generate = client.return_value.__enter__.return_value.models.generate_content
+        generate.side_effect = [
+            RuntimeError('Model unavailable'),
+            SimpleNamespace(text='Welcome! ---TASTE_PROFILE--- ### Cultural Taste Profile'),
+        ]
+        with patch.dict('os.environ', {'GEMINI_API_KEY': 'mock_valid_key', 'GEMINI_MODEL': 'mock-primary'}):
+            response = self.client.post('/api/chat', json={'message': 'Florence'})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.get_json()['offline'])
+        self.assertEqual(response.get_json()['response'], 'Welcome!')
+        self.assertEqual(response.get_json()['updated_profile'], '### Cultural Taste Profile')
+        self.assertEqual(client.call_args.kwargs['api_key'], 'mock_valid_key')
+        self.assertEqual(client.call_args.kwargs['http_options'].timeout, 30000)
+
+        attempts = [call.kwargs for call in generate.call_args_list]
+        self.assertEqual([attempt['model'] for attempt in attempts], ['mock-primary', 'gemini-flash-lite-latest'])
+        for attempt in attempts:
+            self.assertEqual(attempt['contents'], 'Florence')
+            prompt = attempt['config'].system_instruction
+            self.assertIn('GROUNDED CATALOG', prompt)
+            self.assertIn('ID: 1 | Title: "Renaissance Immersion" | City: Florence', prompt)
+            self.assertIn('For example: [RECOMMEND: id=1, title="Renaissance Immersion"', prompt)
+
+    def test_recommendation_card_title_class_has_bold_weight(self):
+        page = self.client.get('/concierge').get_data(as_text=True)
+        stylesheets = re.findall(r'<link rel="stylesheet" href="(/static/[^"]+)"', page)
+        css = []
+        for path in stylesheets:
+            with self.client.get(path) as response:
+                css.append(response.get_data(as_text=True))
+        self.assertIsNotNone(re.search(r'\.font-bold\s*\{[^}]*font-weight:\s*(?:bold|[7-9]00)\s*;', '\n'.join(css)))
