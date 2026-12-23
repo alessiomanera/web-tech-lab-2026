@@ -1,12 +1,28 @@
 # Museum Ticketing & AI Cultural Guide
 
-**Author:** Alessio Manera (Student ID: 905639)  
+**Author:** Alessio Manera  
 **Course:** Lab of Web Technologies (AY 2025/26)  
 **Group:** Group-11 (single-person group)
 
 A full-stack web application for discovering and booking tickets to museums and cultural sites in Italy, paired with an AI cultural concierge. The concierge runs on Google Gemini using Retrieval-Augmented Generation over the application's own SQLite catalog, so it only ever recommends experiences that exist and can actually be booked.
 
 > **Full documentation is in [`DOCS/PROJECT_REPORT.md`](DOCS/PROJECT_REPORT.md)** (also provided as a PDF). It covers the goals, architecture, contributions, testing, security measures, and known limitations. This README is the short version: what it is, and how to run it.
+
+---
+
+## Screenshots
+
+![AI concierge chat: a Gemini reply recommends Michelangelo's David in Florence with a bookable 22 euro card, next to the visitor's taste profile](DOCS/screenshots/ai-concierge.png)
+
+*AI concierge: a Gemini reply with a bookable card from the catalog, beside the saved taste profile.*
+
+| | |
+| :---: | :---: |
+| ![Home page with the headline Culture, Unlocked and Tailored to You and buttons for the catalog and the concierge](DOCS/screenshots/home.png)<br>Home page | ![Catalog cards for experiences in Florence, Rome and Venice with photos, prices and durations](DOCS/screenshots/experiences-catalogue.webp)<br>Catalog of 12 experiences in six cities |
+| ![Detail page of the Florence Renaissance experience with a photo, theme, duration and description](DOCS/screenshots/experience-detail.webp)<br>Experience detail page | ![Booking wizard at step 3 of 4, showing date, time slot, two guests, two add-ons and a 98 euro total](DOCS/screenshots/booking-wizard.png)<br>Booking wizard, step 3 of 4 |
+| ![Profile page with a confirmed digital pass and booking code beside the taste profile](DOCS/screenshots/profile.png)<br>Digital pass and taste profile | ![Home page highlights in dark mode, with three experience cards](DOCS/screenshots/dark-mode.webp)<br>Dark mode |
+
+<p align="center"><img src="DOCS/screenshots/mobile-catalogue.webp" width="260" alt="Catalog card on a 390 pixel wide phone screen, with price and booking buttons"><br>Catalog on mobile</p>
 
 ---
 
@@ -94,6 +110,7 @@ static/css/       # variables, layout, components, utilities
 static/js/        # main, api, ui, bookingWizard, concierge, profile
 tests/            # 65 unittest integration tests
 DOCS/             # project report, 1-page proposal, competitor analysis
+DOCS/screenshots/ # UI screenshots used in this README
 ROADMAP.md        # phased development log
 ```
 
