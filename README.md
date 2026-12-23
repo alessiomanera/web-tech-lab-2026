@@ -118,4 +118,4 @@ ROADMAP.md        # phased development log
 
 ## Licence
 
-MIT. See [`LICENSE`](LICENSE).
+MIT for the source code, see [`LICENSE`](LICENSE). The photographs are not covered: see [`DOCS/IMAGE_CREDITS.md`](DOCS/IMAGE_CREDITS.md).
